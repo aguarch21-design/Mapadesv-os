@@ -36,18 +36,35 @@
   nav button.activo{color:var(--navy);border-bottom-color:var(--gold)}
   main{max-width:1200px;margin:0 auto;padding:18px 22px 40px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
-  .alertas{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:18px}
-  .alerta{border-left:5px solid;padding:12px 14px}
-  .alerta h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.4px}
-  .alerta.rojo{border-color:var(--rojo)} .alerta.rojo h3{color:var(--rojo)}
-  .alerta.ambar{border-color:var(--ambar)} .alerta.ambar h3{color:var(--ambar)}
-  .alerta.violeta{border-color:var(--violeta)} .alerta.violeta h3{color:var(--violeta)}
-  .alerta.azul{border-color:var(--navy)} .alerta.azul h3{color:var(--navy)}
-  .alerta .item{padding:7px 0;border-top:1px dashed var(--line);display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
-  .alerta .item:first-of-type{border-top:none}
-  .alerta .vacio{color:var(--muted);font-size:13px}
-  .item .txt{cursor:pointer}
-  .item .txt:hover b{text-decoration:underline}
+  .alertas{margin-bottom:16px}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .tile{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-left:5px solid;border-radius:10px;padding:10px 14px;text-align:left;cursor:pointer;font:inherit;color:var(--text)}
+  .tile:hover:not([disabled]){background:#fafcff}
+  .tile .num{font-size:26px;font-weight:700;line-height:1;min-width:28px}
+  .tile .lbl{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;line-height:1.25;flex:1}
+  .tile .lbl small{display:block;font-size:11px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted)}
+  .tile .flecha{color:var(--muted);font-size:12px}
+  .tile.cero{opacity:.55;cursor:default}
+  .tile.abierto{box-shadow:0 0 0 2px #dbe4f3}
+  .tile.rojo{border-left-color:var(--rojo)} .tile.rojo .num,.tile.rojo .lbl{color:var(--rojo)}
+  .tile.ambar{border-left-color:var(--ambar)} .tile.ambar .num,.tile.ambar .lbl{color:var(--ambar)}
+  .tile.violeta{border-left-color:var(--violeta)} .tile.violeta .num,.tile.violeta .lbl{color:var(--violeta)}
+  .tile.azul{border-left-color:var(--navy)} .tile.azul .num,.tile.azul .lbl{color:var(--navy)}
+  .tile .lbl small{color:var(--muted)!important}
+  .panel-alerta{background:#fff;border:1px solid var(--line);border-top:3px solid;border-radius:10px;margin-top:10px;padding:10px 14px;max-height:300px;overflow:auto}
+  .panel-alerta.rojo{border-top-color:var(--rojo)} .panel-alerta.ambar{border-top-color:var(--ambar)}
+  .panel-alerta.violeta{border-top-color:var(--violeta)} .panel-alerta.azul{border-top-color:var(--navy)}
+  .panel-top{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .panel-top button{margin-left:auto}
+  .tabla-alerta td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:13px}
+  .tabla-alerta tr{cursor:pointer} .tabla-alerta tr:hover td{background:#fafcff}
+  .tabla-alerta tr:last-child td{border-bottom:none}
+  .tabla-alerta .c-lin{width:200px;white-space:nowrap}
+  .tabla-alerta .c-tit{max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+  .tabla-alerta .c-par,.tabla-alerta .c-fec{white-space:nowrap;color:var(--muted);font-size:12px}
+  .tabla-alerta .c-acc{text-align:right;white-space:nowrap}
+  .mas-chip{background:#eef0f3;color:#4b5563}
+  @media (max-width:900px){ .tiles{grid-template-columns:repeat(2,1fr)} .tabla-alerta .c-lin{width:auto} .tabla-alerta .c-par{display:none} }
   .chip{display:inline-block;background:#e8eef9;color:var(--navy);border-radius:4px;padding:1px 6px;font-size:12px;font-weight:600;margin:1px 2px 1px 0}
   .muted{color:var(--muted)}
   .peq{font-size:12px}
@@ -389,7 +406,7 @@ function paradasDeValor(valor){
   const codigos = v.match(/\b\d{3,5}\b/g);
   // Si son números de parada sueltos, usar los números; si no, cada esquina es una parada
   if(codigos && codigos.length && v.replace(/[\d\s,;y\-\/.]|n[º°o]/gi,'').length < 10) return [...new Set(codigos)];
-  return v.split(/\s*[;,]\s*|\s+-\s+/).flatMap(separarEsquinas).map(s=>s.replace(/\.+$/,'').trim()).filter(s=>s.length>2);
+  return v.split(/\s*[;,]\s*|\s+-\s+|\s+\/\s+/).flatMap(separarEsquinas).map(s=>s.replace(/\.+$/,'').trim()).filter(s=>s.length>2);
 }
 // "Solano López esq. Ramos y Solano López esq. Rivera" → dos paradas (sin romper "Herrera y Reissig esq. …")
 function separarEsquinas(s){
@@ -688,27 +705,51 @@ function render(){ asignarColores(); renderAlertas(); renderCalendario(); render
 /* ===================== Alertas ===================== */
 function renderAlertas(){
   const hoy = hoyISO(), prox = proxHabil(hoy);
-  const finHoy  = S.desvios.filter(d => d.fecha_fin === hoy);
-  const finProx = S.desvios.filter(d => d.fecha_fin && d.fecha_fin > hoy && d.fecha_fin <= prox);
-  const pend    = S.desvios.filter(d => estadoDe(d, hoy) === 'pendiente' && d.fecha_fin >= sumarDias(hoy, -60));
-  const suspHoy = S.desvios.filter(d => activoEn(d, hoy) && (d.paradas_suspendidas||[]).length)
-                           .sort((a,b) => (a.fecha_fin||'9999') < (b.fecha_fin||'9999') ? -1 : 1);
-  const caja = (cls, titulo, lista, boton) => `
-    <div class="card alerta ${cls}"><h3>${titulo} (${lista.length})</h3>
-      ${lista.length ? lista.map(d => `
-        <div class="item">
-          <div class="txt" data-ver="${d.id}">${chips(d.lineas)}<br><b>${esc(d.titulo)}</b>
-            ${d.paradas_suspendidas?.length ? `<div class="peq muted">Paradas: ${esc(d.paradas_suspendidas.join(', '))}</div>` : ''}
-            ${cls==='azul' ? `<div class="peq muted">Hasta: ${d.fecha_fin ? fmt(d.fecha_fin) : 'nuevo aviso'}</div>` : cls!=='rojo' ? `<div class="peq muted">Fin: ${fmt(d.fecha_fin)}</div>` : ''}
-          </div>
-          ${boton && S.user && d.paradas_suspendidas?.length && !d.paradas_levantadas ? `<button class="btn-sec btn-chico" data-levantar="${d.id}">Paradas levantadas</button>` : ''}
-        </div>`).join('') : '<div class="vacio">Nada por ahora.</div>'}
+  const grupos = [
+    { k:'hoy',  cls:'rojo',    titulo:'Finalizan hoy', lista: S.desvios.filter(d => d.fecha_fin === hoy), accion:true, fecha:'fin' },
+    { k:'prox', cls:'ambar',   titulo:`Finalizan el ${fmt(prox).slice(0,5)}`, lista: S.desvios.filter(d => d.fecha_fin && d.fecha_fin > hoy && d.fecha_fin <= prox), fecha:'fin' },
+    { k:'pend', cls:'violeta', titulo:'Paradas sin levantar', sub:'desvíos ya finalizados', lista: S.desvios.filter(d => estadoDe(d, hoy) === 'pendiente' && d.fecha_fin >= sumarDias(hoy, -60)).sort((a,b) => a.fecha_fin < b.fecha_fin ? -1 : 1), accion:true, fecha:'fin' },
+    { k:'susp', cls:'azul',    titulo:'Paradas suspendidas hoy', sub:'desvíos vigentes', lista: S.desvios.filter(d => activoEn(d, hoy) && (d.paradas_suspendidas||[]).length).sort((a,b) => (a.fecha_fin||'9999') < (b.fecha_fin||'9999') ? -1 : 1), fecha:'hasta' },
+  ];
+  if(S.alertaAbierta && !grupos.some(g => g.k === S.alertaAbierta && g.lista.length)) S.alertaAbierta = null;
+  const tiles = grupos.map(g => `
+    <button class="tile ${g.cls} ${S.alertaAbierta === g.k ? 'abierto' : ''} ${g.lista.length ? '' : 'cero'}" data-alerta="${g.k}" ${g.lista.length ? '' : 'disabled'}>
+      <span class="num">${g.lista.length}</span>
+      <span class="lbl">${g.titulo}${g.sub ? `<small>${g.sub}</small>` : ''}</span>
+      ${g.lista.length ? `<span class="flecha">${S.alertaAbierta === g.k ? '▴' : '▾'}</span>` : ''}
+    </button>`).join('');
+  const g = grupos.find(x => x.k === S.alertaAbierta);
+  const lineasCortas = (ls=[]) => chips(ls.slice(0,4)) + (ls.length > 4 ? `<span class="chip mas-chip" title="${esc(ls.join(', '))}">+${ls.length-4}</span>` : '');
+  const panel = !g ? '' : `
+    <div class="panel-alerta ${g.cls}">
+      <div class="panel-top"><b>${g.titulo}</b>${g.sub ? ` <span class="muted peq">· ${g.sub}</span>` : ''}
+        ${g.accion && S.user && g.lista.some(d => (d.paradas_suspendidas||[]).length && !d.paradas_levantadas) && g.lista.length > 1
+          ? `<button class="btn-sec btn-chico" data-levantar-todas="${g.k}">✓ Marcar todas como levantadas</button>` : ''}</div>
+      <table class="tabla-alerta"><tbody>
+        ${g.lista.map(d => `
+          <tr data-ver="${d.id}">
+            <td class="c-lin">${lineasCortas(d.lineas)}</td>
+            <td class="c-tit" title="${esc(d.titulo)}">${esc(d.titulo)}</td>
+            <td class="c-par" title="${esc((d.paradas_suspendidas||[]).join(' · '))}">${(d.paradas_suspendidas||[]).length} parada${(d.paradas_suspendidas||[]).length === 1 ? '' : 's'}</td>
+            <td class="c-fec">${g.fecha === 'hasta' ? (d.fecha_fin ? 'hasta ' + fmt(d.fecha_fin).slice(0,5) : 'sin fin') : 'fin ' + fmt(d.fecha_fin).slice(0,5)}</td>
+            <td class="c-acc">${g.accion && S.user && (d.paradas_suspendidas||[]).length && !d.paradas_levantadas ? `<button class="btn-sec btn-chico" data-levantar="${d.id}" title="Marcar paradas levantadas">✓ Levantadas</button>` : ''}</td>
+          </tr>`).join('')}
+      </tbody></table>
     </div>`;
-  $('alertas').innerHTML =
-    caja('rojo', 'Finalizan hoy', finHoy, true) +
-    caja('ambar', `Finalizan el ${fmt(prox).slice(0,5)}`, finProx, false) +
-    caja('violeta', 'Desvíos finalizados con paradas sin levantar', pend, true) +
-    caja('azul', 'Paradas suspendidas hoy', suspHoy, false);
+  $('alertas').innerHTML = `<div class="tiles">${tiles}</div>${panel}`;
+}
+
+async function levantarTodas(k){
+  if(!S.user) return abrir('m-login');
+  const hoy = hoyISO();
+  const lista = S.desvios.filter(d => (d.paradas_suspendidas||[]).length && !d.paradas_levantadas &&
+    (k === 'hoy' ? d.fecha_fin === hoy : estadoDe(d, hoy) === 'pendiente'));
+  if(!lista.length || !confirm(`¿Marcar como levantadas las paradas de ${lista.length} desvíos?`)) return;
+  const { error } = await sb.from(CONFIG.TABLA)
+    .update({ paradas_levantadas:true, levantadas_por:S.user.email, levantadas_en:new Date().toISOString() })
+    .in('id', lista.map(d => d.id));
+  if(error) return toast('Error: ' + error.message, 5000);
+  toast(`${lista.length} desvíos marcados como levantados`); cargar();
 }
 
 /* ===================== Calendario ===================== */
@@ -1014,7 +1055,7 @@ function crearMapa(div){
 }
 
 // "Av. Gral. San Martín" → '%MART_N%' (patrón para ILIKE, tolera tildes y abreviaturas)
-const PALABRAS_VACIAS = /^(AV|AVDA|AVENIDA|BV|BVAR|BLVR|BR|BULEVAR|DR|DRA|GRAL|GENERAL|CNO|CAMINO|PSJE|PJE|PASAJE|ING|PROF|CNEL|TTE|PTE|STA|STO|DE|DEL|LA|LAS|LOS|EL|Y|E|ESQ|ESQUINA|CALLE|RBLA|RAMBLA|PZA|PLAZA|MTRO|MAESTRO)$/;
+const PALABRAS_VACIAS = /^(AV|AVDA|AVENIDA|BV|BVAR|BLVR|BR|BULEVAR|DR|DRA|DOCTOR|DOCTORA|GRAL|GENERAL|CNO|CAMINO|PSJE|PJE|PASAJE|ING|INGENIERO|PROF|PROFESOR|CNEL|CORONEL|TTE|TENIENTE|PTE|PRESIDENTE|MCAL|MARISCAL|STA|STO|SANTA|SANTO|DE|DEL|LA|LAS|LOS|EL|Y|E|ESQ|ESQUINA|CALLE|RBLA|RAMBLA|PZA|PLAZA|MTRO|MAESTRO)$/;
 function patronCalle(nombre){
   const toks = String(nombre||'').toUpperCase().replace(/SEPTIEMBRE/g,'SETIEMBRE')
     .split(/[\s.,'"“”()\/]+/).filter(Boolean)
@@ -1023,6 +1064,13 @@ function patronCalle(nombre){
     .map(t => t.replace(/[ÁÉÍÓÚÜÑ]/g,'_').replace(/[^A-Z0-9_]/g,''))
     .filter(Boolean);
   return toks.length ? '%' + toks.join('%') + '%' : null;
+}
+// Segundo intento: solo la última palabra con peso ("Avenida General José Garibaldi" → '%GARIBALDI%')
+function patronCorto(nombre){
+  const p = patronCalle(nombre); if(!p) return null;
+  const toks = p.split('%').filter(Boolean);
+  const ult = toks[toks.length-1];
+  return toks.length > 1 && ult.length >= 4 ? '%' + ult + '%' : null;
 }
 const sinTildes = (s) => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
 
@@ -1039,8 +1087,13 @@ async function buscarCruce(a, b){
   if(!pa || !pb) return [];
   const clave = pa + '|' + pb;
   if(CACHE_CRUCES[clave]) return CACHE_CRUCES[clave];
-  const feats = await wfs('mapstore-base:cb_v_sig_cruces_montevideo',
+  let feats = await wfs('mapstore-base:cb_v_sig_cruces_montevideo',
     `nom_calle_ini ILIKE '${pa}' AND nom_calle_fin ILIKE '${pb}'`);
+  if(!feats.length){
+    const ca = patronCorto(a) || pa, cb = patronCorto(b) || pb;
+    if(ca !== pa || cb !== pb) feats = await wfs('mapstore-base:cb_v_sig_cruces_montevideo',
+      `nom_calle_ini ILIKE '${ca}' AND nom_calle_fin ILIKE '${cb}'`, 60);
+  }
   const vistos = new Map();
   for(const f of feats){
     const [lng, lat] = f.geometry.coordinates;
@@ -1095,7 +1148,7 @@ const dist2 = (a, b) => (a[0]-b[0])**2 + (a[1]-b[1])**2;
 const metros = (a, b) => Math.hypot((a[0]-b[0]) * 110540, (a[1]-b[1]) * 111320 * Math.cos(a[0] * Math.PI/180));
 const CACHE_EJES = {};
 async function ejesCalle(nombre, centro, radio){       // radio en grados (~0,01 = 1,1 km)
-  const p = patronCalle(nombre); if(!p) return [];
+  const p = patronCorto(nombre) || patronCalle(nombre); if(!p) return [];   // dentro de una zona chica alcanza con la palabra principal
   const bb = [centro[1]-radio*1.2, centro[0]-radio, centro[1]+radio*1.2, centro[0]+radio].map(x => x.toFixed(5));
   const clave = p + '|' + bb.join(',');
   if(CACHE_EJES[clave]) return CACHE_EJES[clave];
@@ -1271,7 +1324,7 @@ async function geocodificarDesvio(d){
   if(!ref && items.length){
     const o = items[0].opciones[0]; ref = o[0].ll;
   }
-  const res = { v:5, zonas:[], paradas:[], recorridos:[], sinUbicar, esquinasFaltantes:[] };
+  const res = { v:6, zonas:[], paradas:[], recorridos:[], sinUbicar, esquinasFaltantes:[] };
   for(const it of items){
     let coords = it.opciones.map(o => (o.length === 1 || !ref) ? o[0].ll : o.reduce((best, c) => dist2(c.ll, ref) < dist2(best.ll, ref) ? c : best).ll);
     if(it.tipo === 'tramo' && coords.length === 2 && it.calle) coords = await trazarPorCalle(it.calle, coords[0], coords[1]);
@@ -1292,7 +1345,7 @@ async function geocodificarDesvio(d){
 }
 
 async function geoDe(d){
-  if(d.geo && d.geo.v === 5) return d.geo;
+  if(d.geo && d.geo.v === 6) return d.geo;
   const g = await geocodificarDesvio(d);
   d.geo = g;
   // Guardar para la próxima (solo usuarios con permiso de edición)
@@ -1442,6 +1495,11 @@ async function entrar(){
 }
 
 document.addEventListener('click', (e) => {
+  const al = e.target.closest('[data-alerta],[data-levantar-todas]');
+  if(al){
+    if(al.dataset.levantarTodas) return levantarTodas(al.dataset.levantarTodas);
+    S.alertaAbierta = S.alertaAbierta === al.dataset.alerta ? null : al.dataset.alerta; return renderAlertas();
+  }
   const t = e.target.closest('[data-ver],[data-levantar],[data-editar],[data-borrar],[data-cerrar],[data-dia]');
   if(!t) { if(e.target.classList.contains('modal-fondo')) cerrarTodo(); return; }
   if(t.dataset.levantar){ e.stopPropagation(); return levantarParadas(t.dataset.levantar); }

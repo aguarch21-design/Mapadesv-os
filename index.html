@@ -2,1554 +2,394 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Registro de Desvíos · UPTU</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#003580">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.openstreetmap.org; connect-src 'self' https://vxwjxygjdirzxykefzaw.supabase.co https://router.project-osrm.org https://script.google.com https://script.googleusercontent.com; form-action 'none'; frame-ancestors 'none'; base-uri 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+
+<title>Desvíos STM — UPTU</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
 <style>
   :root{
-    --navy:#003580; --navy-2:#0a4aa8; --gold:#f5a800; --bg:#f4f6fa; --card:#fff;
-    --text:#1f2937; --muted:#6b7280; --line:#e5e7eb;
-    --rojo:#b91c1c; --ambar:#b45309; --violeta:#6b21a8; --verde:#15803d;
+    --navy:#003580; --navy-dark:#002357; --gold:#f5a800;
+    --ink:#182236; --muted:#5b6474; --line:#dde2ea;
+    --bg:#f2f4f8; --card:#ffffff; --danger:#b3403c; --ok:#1e7a3c;
   }
-  *{box-sizing:border-box}
-  body{margin:0;font-family:"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:14px}
-  header{background:var(--navy);color:#fff;border-bottom:4px solid var(--gold);padding:12px 22px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-  header h1{font-size:18px;margin:0;font-weight:600;letter-spacing:.2px}
-  header .sub{font-size:12px;opacity:.8}
-  header .esp{flex:1}
-  .usuario{font-size:12px;opacity:.9}
-  button{font:inherit;cursor:pointer;border-radius:6px;border:1px solid transparent;padding:7px 13px}
-  .btn{background:var(--navy);color:#fff}
-  .btn:hover{background:var(--navy-2)}
-  .btn-gold{background:var(--gold);color:#1f2937;font-weight:600}
-  .btn-sec{background:#fff;color:var(--navy);border-color:#c7d2e5}
-  .btn-sec:hover{background:#eef3fb}
-  .btn-peligro{background:#fff;color:var(--rojo);border-color:#f3c4c4}
-  .btn-chico{padding:4px 9px;font-size:12px}
-  header .btn-sec{background:transparent;color:#fff;border-color:rgba(255,255,255,.5)}
-  header .btn-sec:hover{background:rgba(255,255,255,.1)}
-  nav{display:flex;gap:4px;padding:0 22px;background:#fff;border-bottom:1px solid var(--line)}
-  nav button{background:none;border:none;border-bottom:3px solid transparent;border-radius:0;padding:12px 14px;color:var(--muted);font-weight:500}
-  nav button.activo{color:var(--navy);border-bottom-color:var(--gold)}
-  main{max-width:1200px;margin:0 auto;padding:18px 22px 40px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
-  .alertas{margin-bottom:16px}
-  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-  .tile{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-left:5px solid;border-radius:10px;padding:10px 14px;text-align:left;cursor:pointer;font:inherit;color:var(--text)}
-  .tile:hover:not([disabled]){background:#fafcff}
-  .tile .num{font-size:26px;font-weight:700;line-height:1;min-width:28px}
-  .tile .lbl{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;line-height:1.25;flex:1}
-  .tile .lbl small{display:block;font-size:11px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted)}
-  .tile .flecha{color:var(--muted);font-size:12px}
-  .tile.cero{opacity:.55;cursor:default}
-  .tile.abierto{box-shadow:0 0 0 2px #dbe4f3}
-  .tile.rojo{border-left-color:var(--rojo)} .tile.rojo .num,.tile.rojo .lbl{color:var(--rojo)}
-  .tile.ambar{border-left-color:var(--ambar)} .tile.ambar .num,.tile.ambar .lbl{color:var(--ambar)}
-  .tile.violeta{border-left-color:var(--violeta)} .tile.violeta .num,.tile.violeta .lbl{color:var(--violeta)}
-  .tile.azul{border-left-color:var(--navy)} .tile.azul .num,.tile.azul .lbl{color:var(--navy)}
-  .tile .lbl small{color:var(--muted)!important}
-  .panel-alerta{background:#fff;border:1px solid var(--line);border-top:3px solid;border-radius:10px;margin-top:10px;padding:10px 14px;max-height:300px;overflow:auto}
-  .panel-alerta.rojo{border-top-color:var(--rojo)} .panel-alerta.ambar{border-top-color:var(--ambar)}
-  .panel-alerta.violeta{border-top-color:var(--violeta)} .panel-alerta.azul{border-top-color:var(--navy)}
-  .panel-top{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-  .panel-top button{margin-left:auto}
-  .tabla-alerta td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:13px}
-  .tabla-alerta tr{cursor:pointer} .tabla-alerta tr:hover td{background:#fafcff}
-  .tabla-alerta tr:last-child td{border-bottom:none}
-  .tabla-alerta .c-lin{width:200px;white-space:nowrap}
-  .tabla-alerta .c-tit{max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
-  .tabla-alerta .c-par,.tabla-alerta .c-fec{white-space:nowrap;color:var(--muted);font-size:12px}
-  .tabla-alerta .c-acc{text-align:right;white-space:nowrap}
-  .mas-chip{background:#eef0f3;color:#4b5563}
-  @media (max-width:900px){ .tiles{grid-template-columns:repeat(2,1fr)} .tabla-alerta .c-lin{width:auto} .tabla-alerta .c-par{display:none} }
-  .chip{display:inline-block;background:#e8eef9;color:var(--navy);border-radius:4px;padding:1px 6px;font-size:12px;font-weight:600;margin:1px 2px 1px 0}
-  .muted{color:var(--muted)}
-  .peq{font-size:12px}
-  .badge{display:inline-block;font-size:11px;font-weight:600;border-radius:10px;padding:2px 8px}
-  .b-vigente{background:#dcfce7;color:#166534}
-  .b-programado{background:#e0e7ff;color:#3730a3}
-  .b-finalizado{background:#f3f4f6;color:#4b5563}
-  .b-pendiente{background:#f3e8ff;color:#6b21a8}
-  /* Calendario */
-  .cal-top{display:flex;align-items:center;gap:10px;margin-bottom:12px}
-  .cal-top h2{margin:0;font-size:17px;min-width:190px;text-transform:capitalize;color:var(--navy)}
-  .cal{display:grid;grid-template-columns:repeat(7,1fr);border-top:1px solid var(--line);border-left:1px solid var(--line)}
-  .cal .dow{background:#f8fafc;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;padding:6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
-  .cal .dia{min-height:104px;padding:4px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:#fff;cursor:pointer;overflow:hidden}
-  .cal .dia:hover{background:#fafcff}
-  .cal .dia.fuera{background:#fafafa;color:#bbb}
-  .cal .dia.hoy .num{background:var(--gold);color:#1f2937;border-radius:10px;padding:0 6px}
-  .cal .num{font-size:12px;font-weight:600;display:inline-block;margin-bottom:3px}
-  .ev{font-size:11px;color:#fff;border-radius:3px;padding:1px 5px;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ev.fin::before{content:'FIN';background:#fff;color:#111;font-size:9px;font-weight:700;border-radius:2px;padding:0 3px;margin-right:4px}
-  .mas{font-size:11px;color:var(--muted)}
-  /* Listado */
-  .filtros{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px}
-  .filtros label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:3px}
-  input,select,textarea{font:inherit;border:1px solid #cbd5e1;border-radius:6px;padding:7px 9px;background:#fff;color:var(--text)}
-  input:focus,select:focus,textarea:focus{outline:2px solid #bcd0f0;border-color:var(--navy)}
-  table{width:100%;border-collapse:collapse}
-  th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:8px;border-bottom:2px solid var(--line);background:#f8fafc}
-  td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
-  tr.fila:hover td{background:#fafcff;cursor:pointer}
-  tr.fila.en-fecha td{background:#fff7e6}
-  tr.fila.en-fecha td:first-child{box-shadow:inset 4px 0 0 var(--gold)}
-  .resultado-reclamo{margin-bottom:14px;padding:12px 14px;border-radius:8px;font-size:14px}
-  .resultado-reclamo.si{background:#fff7e6;border:1px solid #f5c66b}
-  .resultado-reclamo.no{background:#f0fdf4;border:1px solid #bbf7d0}
-  /* Formulario */
-  .drop{border:2px dashed #a9bbdb;border-radius:10px;padding:26px;text-align:center;background:#f8fbff;cursor:pointer;margin-bottom:16px}
-  .drop.sobre{background:#eaf1fc;border-color:var(--navy)}
-  .drop b{color:var(--navy)}
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
-  .campo{display:flex;flex-direction:column;gap:4px}
-  .campo.full{grid-column:1/-1}
-  .campo label{font-size:12px;font-weight:600;color:#374151}
-  .campo .ayuda{font-size:11px;color:var(--muted)}
-  .acciones{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
-  .aviso-lectura{background:#eef6ff;border:1px solid #c7dcf7;color:#1e3a8a;border-radius:8px;padding:9px 12px;font-size:13px;margin-bottom:14px}
-  /* Modal */
-  .modal-fondo{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
-  .modal-fondo.abierto{display:flex}
-  .modal{background:#fff;border-radius:12px;max-width:620px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 50px rgba(0,0,0,.25)}
-  .modal .cab{background:var(--navy);color:#fff;padding:14px 18px;border-bottom:3px solid var(--gold);display:flex;justify-content:space-between;align-items:center;gap:10px;border-radius:12px 12px 0 0}
-  .modal .cab h3{margin:0;font-size:16px}
-  .modal .cab button{background:none;color:#fff;font-size:20px;padding:0 4px}
-  .modal .cuerpo{padding:16px 18px}
-  .modal dl{display:grid;grid-template-columns:150px 1fr;gap:8px 12px;margin:0}
-  .modal dt{font-size:12px;color:var(--muted);font-weight:600}
-  .modal dd{margin:0}
-  .modal .pie{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-  .mapa{height:300px;border:1px solid var(--line);border-radius:8px;margin-top:14px;background:#f6f6f2;z-index:0}
-  #mapa-general{height:65vh;min-height:380px;margin-top:0}
-  .mapa-estado{font-size:12px;color:var(--muted);margin-top:6px}
-  .mapa-top{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px}
-  .mapa-top label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:3px}
-  .ley{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#374151;margin-top:8px}
-  .ley i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px;vertical-align:-2px}
-  .ley i.linea{width:18px;height:5px;border-radius:2px;vertical-align:2px}
-  .leaflet-popup-content{font-size:13px;line-height:1.35}
-  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;z-index:60;display:none}
-  .oculto{display:none!important}
-  @media (max-width:720px){
-    .grid2{grid-template-columns:1fr}
-    .cal .dia{min-height:70px}
-    .ev{font-size:10px}
-    .modal dl{grid-template-columns:1fr}
-    .col-movil-ocultar{display:none}
+  *{box-sizing:border-box; margin:0; padding:0}
+  html,body{height:100%}
+  body{
+    font-family:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    color:var(--ink); background:var(--bg); display:flex; flex-direction:column;
+    -webkit-text-size-adjust:100%; overflow-x:hidden;
   }
+
+  header{
+    background:var(--navy); color:#fff; display:flex; align-items:center; gap:10px;
+    padding:10px 14px; border-bottom:4px solid var(--gold); flex-wrap:wrap;
+    padding-top:calc(10px + env(safe-area-inset-top));
+  }
+  .logo{background:var(--gold); color:var(--navy-dark); font-weight:800; font-size:12px;
+    letter-spacing:.4px; padding:5px 8px; border-radius:4px; line-height:1}
+  header h1{font-size:15px; font-weight:700}
+  header .sub{font-size:11px; opacity:.75}
+  header .der{margin-left:auto; display:flex; align-items:center; gap:8px}
+  .btn{border:1.5px solid rgba(255,255,255,.5); background:transparent; color:#fff;
+    font-size:12px; font-weight:600; padding:5px 11px; border-radius:999px; cursor:pointer}
+  .btn:hover{background:rgba(255,255,255,.12)}
+  .btn.solido{background:var(--gold); border-color:var(--gold); color:var(--navy-dark)}
+  #quien{font-size:12px; opacity:.9}
+  body:not(.editor) .soloEditor{display:none !important}
+  body:not(.conSesion) .soloSesion{display:none !important}
+  body.conSesion .sinSesion{display:none !important}
+
+  main{flex:1; display:flex; min-height:0}
+  aside{width:340px; max-width:100%; flex-shrink:0; background:var(--card);
+    border-right:1px solid var(--line); display:flex; flex-direction:column;
+    overflow-y:auto; overflow-x:hidden}
+  #map{flex:1 1 0; min-width:0; background:#dfe6ee}
+
+  .buscaBarra{padding:10px 14px 0}
+  .buscaBarra input{width:100%}
+  body.editando .buscaBarra{display:none}
+
+  .barra{display:flex; align-items:center; gap:6px; padding:10px 14px; border-bottom:1px solid var(--line); flex-wrap:wrap}
+  #resumenTop{font-weight:700; font-size:13px}
+  #sello{font-size:11px; color:var(--muted); margin-left:auto}
+  .mini{border:1px solid var(--line); background:var(--card); color:var(--ink);
+    font-size:11.5px; font-weight:600; padding:4px 9px; border-radius:999px; cursor:pointer}
+  .mini:hover{background:var(--bg)}
+  .mini.peligro{border-color:var(--danger); color:var(--danger)}
+  .mini.peligro:hover{background:#FBECEB}
+  .mini.peligro:disabled{opacity:.45; cursor:default; background:var(--card)}
+  .mini[aria-pressed="true"]{background:var(--navy); border-color:var(--navy); color:#fff}
+  #nSelCont{font-weight:700; font-size:13px}
+  .soloSel{display:none}
+  body.modoSel .soloSel{display:inline-flex; align-items:center}
+  body.modoSel .ocultaEnSel{display:none !important}
+
+  #lista{padding:10px; display:flex; flex-direction:column; gap:8px}
+  .card{width:100%; text-align:left; background:var(--bg); border:1px solid transparent;
+    border-radius:8px; padding:10px 12px; cursor:pointer; display:flex; flex-direction:column; gap:4px}
+  .card:hover{border-color:var(--line); background:#fff}
+  .card.sel{border-color:var(--navy); background:#fff; box-shadow:0 0 0 2px rgba(0,53,128,.12)}
+  .card .ctop{display:flex; align-items:center; gap:8px}
+  .card .cb{display:none; width:16px; height:16px; flex-shrink:0; border:1.5px solid var(--line);
+    border-radius:4px; background:#fff; position:relative}
+  body.modoSel .card .cb{display:inline-block}
+  .card.marcada .cb{background:var(--navy); border-color:var(--navy)}
+  .card.marcada .cb::after{content:''; position:absolute; left:4px; top:0px; width:5px; height:9px;
+    border:solid #fff; border-width:0 2px 2px 0; transform:rotate(45deg)}
+  body.modoSel .card.marcada{border-color:var(--navy); background:#fff; box-shadow:0 0 0 2px rgba(0,53,128,.12)}
+  .card .lin{background:var(--gold); color:var(--navy-dark); font-weight:800; font-size:12.5px;
+    padding:3px 8px; border-radius:3px}
+  .card .est{font-size:9.5px; font-weight:800; letter-spacing:1px; color:var(--ok)}
+  .card.e-borrador .est{color:var(--muted)}
+  .card.e-finalizado .est{color:var(--muted)}
+  .card.e-borrador{opacity:.75}
+  .card .tit{font-size:13.5px; font-weight:700; line-height:1.3}
+  .card .meta{font-size:11.5px; color:var(--muted)}
+  .card .pie{font-size:10.5px; color:var(--muted)}
+  .vacio{padding:22px 12px; text-align:center; color:var(--muted); font-size:13px}
+
+  .aviso{display:none; padding:9px 14px; font-size:12.5px; border-bottom:1px solid var(--line)}
+  .aviso.on{display:block}
+  .aviso.ok{background:#E9F5EC; color:var(--ok)}
+  .aviso.err{background:#FBECEB; color:var(--danger)}
+
+  /* --- editor --- */
+  #panelEditor{display:none; border-top:3px solid var(--gold); background:var(--card);
+    padding:12px 14px 16px; overflow-x:hidden}
+  #panelEditor.on{display:block}
+  #panelEditor h2, aside h2{font-size:11px; font-weight:700; letter-spacing:1px;
+    text-transform:uppercase; color:var(--muted); margin-bottom:8px}
+  .campo{margin-bottom:8px}
+  .campo label{display:block; font-size:11px; color:var(--muted); margin-bottom:3px}
+  input[type=text], input[type=email], input[type=password], input[type=datetime-local],
+  select, textarea{
+    width:100%; max-width:100%; min-width:0; padding:8px 10px; font-size:14px; font-family:inherit;
+    border:1.5px solid var(--line); border-radius:6px; outline:none; background:#fff; color:var(--ink)}
+  input:focus, select:focus, textarea:focus{border-color:var(--navy)}
+  textarea{resize:vertical; min-height:52px}
+  .fila2{display:flex; gap:8px; flex-wrap:wrap}
+  .fila2 .campo{flex:1 1 150px; min-width:0}
+  .herr{display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 8px; max-width:100%}
+  .chip{border:1.5px solid var(--line); background:#fff; color:var(--ink); font-size:12.5px;
+    font-weight:600; padding:6px 11px; border-radius:999px; cursor:pointer}
+  .chip[aria-pressed="true"]{background:var(--navy); border-color:var(--navy); color:#fff}
+  .chip.primario{background:var(--navy); border-color:var(--navy); color:#fff}
+  .chip.ok{background:var(--ok); border-color:var(--ok); color:#fff}
+  .chip.peligro{color:var(--danger); border-color:var(--danger)}
+  #edAyuda{font-size:11.5px; color:var(--muted); margin-bottom:8px}
+  .ofi{font-size:9px; color:var(--muted); border:1px solid var(--line); border-radius:3px;
+    padding:0 4px; margin-left:4px; letter-spacing:.3px}
+  .subtit{display:block; font-size:11px; color:var(--muted); margin:10px 0 4px}
+  #elegidos{display:flex; flex-direction:column; gap:4px; margin-bottom:8px}
+  #elegidos .nada{font-size:11px; color:var(--muted); font-style:italic}
+  .eleg{display:flex; align-items:center; gap:8px; background:var(--bg); border-radius:6px;
+    padding:6px 9px; font-size:12px}
+  .eleg b{background:var(--gold); color:var(--navy-dark); font-weight:800; font-size:11.5px;
+    padding:2px 6px; border-radius:3px}
+  .eleg span{flex:1; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .eleg select{flex:0 0 auto; font-size:10.5px; border:1px solid var(--line); border-radius:4px;
+    padding:1px 3px; background:#fff; color:var(--muted); max-width:90px}
+  .tituloSentido{font-size:11px; font-weight:800; color:var(--navy); margin:8px 0 3px; letter-spacing:.3px}
+  .tituloSentido:first-child{margin-top:0}
+  .eleg button{border:none; background:none; color:var(--muted); font-size:15px; line-height:1;
+    cursor:pointer; padding:0 2px}
+  .eleg button:hover{color:var(--danger)}
+  .manual{margin-bottom:8px}
+  .manual summary{font-size:11.5px; color:var(--navy); cursor:pointer; font-weight:600}
+  .lchip.on{background:var(--navy); color:#fff}
+  .lchip.on span{opacity:.85}
+  #resCalle{display:flex; flex-wrap:wrap; gap:5px; margin:0 0 10px}
+  #resCalle .nada{width:100%; font-size:11px; color:var(--muted)}
+  .accCalle{width:100%; display:flex; gap:6px; margin-bottom:4px}
+  .lchip{display:inline-flex; align-items:center; gap:5px; background:var(--gold);
+    color:var(--navy-dark); border:none; border-radius:4px; padding:4px 8px; cursor:pointer;
+    font-size:12px; font-variant-numeric:tabular-nums}
+  .lchip b{font-weight:800}
+  .lchip span{font-weight:600; font-size:10px; opacity:.7}
+  .lchip:hover{background:var(--navy); color:#fff}
+  .nota:not(:empty){font-size:11px; color:#8a6100; background:#FDF6E3; border-left:3px solid var(--gold);
+    padding:6px 8px; border-radius:4px; margin:0 0 8px; line-height:1.4}
+  #edResumen{display:flex; gap:6px; flex-wrap:wrap; margin:8px 0}
+  #edResumen span{font-size:11px; background:var(--bg); border-radius:5px; padding:4px 8px; color:var(--muted)}
+
+  /* --- modales --- */
+  .modal{position:fixed; inset:0; background:rgba(12,22,44,.55); display:none;
+    align-items:center; justify-content:center; padding:18px; z-index:2000}
+  .modal.on{display:flex}
+  .modal .caja{background:#fff; border-radius:10px; padding:20px; max-width:400px; width:100%;
+    box-shadow:0 14px 44px rgba(0,20,60,.35)}
+  .modal h3{font-size:17px; color:var(--navy); margin-bottom:4px}
+  .modal p{font-size:12.5px; color:var(--muted); margin-bottom:14px; line-height:1.45}
+  .modal .acciones{display:flex; gap:8px; justify-content:flex-end; margin-top:14px}
+  code{background:var(--bg); padding:1px 5px; border-radius:3px; font-size:12px}
+  #envioLista{display:flex; flex-direction:column; gap:2px; max-height:44vh; overflow-y:auto;
+    border:1px solid var(--line); border-radius:6px; padding:8px 10px}
+  #envioLista .tgl{margin:0; font-size:12.5px}
+  #envioLista .tgl span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+
+  label.tgl{display:flex; align-items:center; gap:8px; font-size:12.5px; margin:6px 0 8px; cursor:pointer}
+  label.tgl input{accent-color:var(--navy); width:15px; height:15px}
+  body.editando #lista, body.editando .barra{display:none}
+  body.editando #panelEditor{border-top:none}
+
+  @media (max-width:820px){
+    main{flex-direction:column-reverse}
+    aside{width:100%; border-right:none; border-top:1px solid var(--line); max-height:52%}
+    #map{min-height:46vh}
+    header h1{font-size:14px}
+    header .sub{display:none}
+  }
+  .ctlFondo{background:rgba(255,255,255,.96); border:1px solid var(--line); border-radius:6px;
+    padding:6px 8px; box-shadow:0 1px 5px rgba(0,20,60,.22); font-size:11.5px;
+    max-width:calc(100vw - 90px)}
+  .ctlFondo select{border:1px solid var(--line); border-radius:4px; font-size:12px;
+    padding:3px 6px; width:auto; min-width:150px; background:#fff; color:var(--ink)}
+  .leaflet-control-container .leaflet-top.leaflet-left{max-width:100%}
+  .ctlFondo label{display:flex; align-items:center; gap:5px; margin-top:4px; color:var(--muted); cursor:pointer}
+  .ctlFondo input{accent-color:var(--navy); width:13px; height:13px}
+  .etqCalle{white-space:nowrap; pointer-events:none}
+  .etqCalle i{display:inline-block; font-style:normal; font-size:11px; font-weight:700;
+    color:#a03a36; margin-left:4px; transform-origin:center; vertical-align:middle;
+    -webkit-text-stroke:2.5px rgba(255,255,255,.9); paint-order:stroke fill}
+  .etqCalle span{display:inline-block; transform-origin:center; font-size:10.5px; font-weight:600;
+    letter-spacing:.2px; color:#39404e; white-space:nowrap; position:relative; left:-50%;
+    -webkit-text-stroke:3px rgba(255,255,255,.92); paint-order:stroke fill;
+    text-shadow:0 0 2px #fff}
 </style>
 </head>
 <body>
 
 <header>
+  <span class="logo">IM · UPTU</span>
   <div>
-    <h1>Registro de Desvíos</h1>
-    <div class="sub">UPTU · División Transporte · Intendencia de Montevideo</div>
+    <h1>Desvíos STM</h1>
+    <div class="sub">División Transporte · información operativa</div>
   </div>
-  <div class="esp"></div>
-  <span class="usuario" id="usuario"></span>
-  <button class="btn-sec" id="btn-ics" title="Descargar todos los desvíos para importarlos en un calendario">Exportar a calendario (.ics)</button>
-  <button class="btn-sec" id="btn-login">Ingresar</button>
+  <div class="der">
+    <span id="quien" class="soloSesion"></span>
+    <button class="btn soloEditor" id="btnNuevo">+ Nuevo desvío</button>
+    <button class="btn soloSesion" id="btnSalir">Salir</button>
+    <button class="btn sinSesion" id="btnIngresar">Ingresar</button>
+  </div>
 </header>
 
-<nav>
-  <button data-tab="calendario" class="activo">Calendario</button>
-  <button data-tab="listado">Buscar / Reclamos</button>
-  <button data-tab="mapa">Mapa</button>
-  <button data-tab="cargar">Cargar comunicado</button>
-</nav>
+<div class="aviso" id="aviso"></div>
 
 <main>
-  <section class="alertas" id="alertas"></section>
+  <aside>
+    <div class="buscaBarra">
+      <input type="search" id="buscador" placeholder="Buscar por línea, calle o motivo…" autocomplete="off">
+    </div>
+    <div class="barra">
+      <span id="resumenTop" class="ocultaEnSel">Cargando…</span>
+      <span id="nSelCont" class="soloSel">0 seleccionados</span>
+      <span id="sello" class="ocultaEnSel"></span>
+      <button class="mini ocultaEnSel" id="btnActualizar">Actualizar</button>
+      <button class="mini ocultaEnSel soloEditor" id="btnEditarSel">Editar</button>
+      <button class="mini ocultaEnSel" id="btnPDF" title="Descargar la comunicación en PDF">PDF</button>
+      <button class="mini ocultaEnSel soloEditor" id="btnCorreo" title="Enviar por correo a las casillas cargadas">Correo</button>
+      <button class="mini ocultaEnSel soloEditor" id="btnCopiar" title="Copiar el texto del desvío">Copiar</button>
+      <button class="mini soloEditor" id="btnSeleccionar" title="Elegir varios desvíos para borrarlos juntos">Seleccionar</button>
+      <button class="mini peligro soloSel" id="btnBorrarSel" disabled>Eliminar</button>
+    </div>
 
-  <!-- CALENDARIO -->
-  <section id="tab-calendario" class="card">
-    <div class="cal-top">
-      <button class="btn-sec btn-chico" id="mes-ant">‹</button>
-      <h2 id="mes-titulo"></h2>
-      <button class="btn-sec btn-chico" id="mes-sig">›</button>
-      <button class="btn-sec btn-chico" id="mes-hoy">Hoy</button>
-      <span class="muted peq" style="margin-left:auto">Clic en un día para ver qué líneas estaban desviando. Cada color es un desvío distinto; <b>FIN</b> = último día.</span>
-    </div>
-    <div class="cal" id="cal"></div>
-  </section>
+    <div id="lista"></div>
 
-  <!-- MAPA -->
-  <section id="tab-mapa" class="card oculto">
-    <div class="mapa-top">
-      <label>Desvíos activos el día<input id="m-fecha" class="fecha" placeholder="dd/mm/aaaa" inputmode="numeric" maxlength="10" style="width:120px"></label>
-      <label>Línea (opcional)<input id="m-linea" placeholder="Ej. 121" style="width:100px"></label>
-      <button class="btn-sec" id="m-hoy">Hoy</button>
-      <span class="muted peq" id="m-estado" style="margin-left:auto"></span>
-    </div>
-    <div id="mapa-general" class="mapa"></div>
-    <div class="ley">
-      <span><i class="linea" style="background:#b91c1c"></i>Tramo cortado (calle principal)</span>
-      <span><i style="background:#b91c1c;border:2px solid #fff;box-shadow:0 0 0 1px #b91c1c"></i>Parada suspendida (borde con el color del desvío)</span>
-      <span><i class="linea" style="background:#f59e0b"></i>Paradas suspendidas en un tramo</span>
-      <span><i class="linea" style="background:repeating-linear-gradient(90deg,#2563eb 0 8px,transparent 8px 12px)"></i>Recorrido del desvío (color de cada desvío)</span>
-      <span class="muted">Clic en cada elemento para ver el detalle.</span>
-    </div>
-  </section>
-
-  <!-- LISTADO / RECLAMOS -->
-  <section id="tab-listado" class="card oculto">
-    <div class="filtros">
-      <label>Línea<input id="f-linea" placeholder="Ej. 121" style="width:110px"></label>
-      <label>Fecha del reclamo<input id="f-fecha" class="fecha" placeholder="dd/mm/aaaa" inputmode="numeric" maxlength="10" style="width:120px"></label>
-      <label>Texto<input id="f-texto" placeholder="Calle, motivo…" style="width:200px"></label>
-      <label>Estado
-        <select id="f-estado">
-          <option value="">Todos</option>
-          <option value="vigente">Vigentes</option>
-          <option value="programado">Programados</option>
-          <option value="finalizado">Finalizados</option>
-          <option value="pendiente">Finalizados con paradas sin levantar</option>
-        </select>
-      </label>
-      <button class="btn-sec" id="f-limpiar">Limpiar</button>
-    </div>
-    <div id="resultado-reclamo"></div>
-    <div style="overflow-x:auto">
-      <table>
-        <thead><tr>
-          <th>Líneas</th><th>Desvío</th><th>Desde</th><th>Hasta</th>
-          <th class="col-movil-ocultar">Paradas suspendidas</th><th>Estado</th>
-        </tr></thead>
-        <tbody id="tabla"></tbody>
-      </table>
-    </div>
-    <p class="muted peq" id="conteo"></p>
-  </section>
-
-  <!-- CARGAR -->
-  <section id="tab-cargar" class="card oculto">
-    <div class="aviso-lectura oculto" id="aviso-login">Para cargar o editar desvíos tenés que <a href="#" id="link-login">ingresar</a> con tu usuario @imm.gub.uy. Para consultar no hace falta.</div>
-    <div id="form-wrap">
-      <h2 style="margin:0 0 12px;font-size:17px;color:var(--navy)" id="form-titulo">Nuevo desvío</h2>
-      <div class="drop" id="drop">
-        <input type="file" id="archivo" accept="application/pdf" class="oculto">
-        <div id="drop-txt"><b>Arrastrá el PDF del comunicado acá</b> o hacé clic para elegirlo.<br>
-          <span class="muted peq">Se leen solos las líneas, las fechas y las paradas suspendidas. Revisá los datos antes de guardar.</span></div>
+    <section id="panelEditor">
+      <h2>Desvío</h2>
+      <div class="campo" id="grupoSelCont" style="display:none">
+        <label for="grupoSel">Grupo del desvío <span class="ofi">recorridos distintos</span></label>
+        <select id="grupoSel"></select>
+        <div class="hint" style="margin-top:3px">Este desvío tiene más de un recorrido: cada grupo tiene sus propias líneas, su propio trazado y sus propias paradas.</div>
       </div>
-      <div class="grid2">
-        <div class="campo full"><label>Título / motivo</label><input id="c-titulo" placeholder="Ej. Obras en 18 de Julio entre Ejido y Yaguarón"></div>
-        <div class="campo full"><label>Líneas afectadas</label><input id="c-lineas" placeholder="Ej. 121, 181, D10">
-          <span class="ayuda">Separadas por coma.</span></div>
-        <div class="campo"><label>Fecha de inicio</label><input id="c-inicio" class="fecha" placeholder="dd/mm/aaaa" inputmode="numeric" maxlength="10"></div>
-        <div class="campo"><label>Fecha de fin</label><input id="c-fin" class="fecha" placeholder="dd/mm/aaaa" inputmode="numeric" maxlength="10">
-          <label style="font-weight:400;display:flex;gap:6px;align-items:center"><input type="checkbox" id="c-sinfin"> Sin fecha de fin (hasta nuevo aviso)</label></div>
-        <div class="campo full"><label>Paradas suspendidas</label><input id="c-paradas" placeholder="Ej. 2345, 2346 — o — Herrera y Reissig esq. Ibiray, …">
-          <span class="ayuda">Número de parada o esquina, separadas por coma. Son las que hay que levantar cuando finalice el desvío.</span></div>
-        <div class="campo full"><label>Observaciones</label><textarea id="c-obs" rows="4" placeholder="Recorrido alternativo, paradas provisorias, detalle de paradas…"></textarea></div>
-        <div class="campo full"><label>Ubicación en el mapa</label>
-          <div id="c-mapa" class="mapa" style="height:260px;margin-top:0"></div>
-          <span class="ayuda" id="c-mapa-estado">Aparece solo al subir el comunicado: calle cortada en rojo, paradas suspendidas y recorrido en azul.</span></div>
+      <div class="campo">
+        <label for="calle">Calle o cruce afectado</label>
+        <input type="text" id="calle" placeholder="Av. Italia y Comercio" autocomplete="off">
       </div>
-      <div class="acciones">
-        <button class="btn-sec" id="c-cancelar">Cancelar</button>
-        <button class="btn-gold" id="c-guardar">Guardar desvío</button>
+      <div id="resCalle"></div>
+
+      <label class="subtit">Sentido afectado</label>
+      <div class="herr" id="sentidoSel" style="margin:0 0 8px"></div>
+      <div style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 4px">
+        <label class="subtit" style="margin:0">Recorridos afectados</label>
+        <button class="mini" id="btnNuevoGrupo" title="Para cuando otra línea va por un recorrido distinto">+ Otro recorrido</button>
       </div>
-    </div>
-  </section>
+      <div id="elegidos"></div>
+
+      <details class="manual">
+        <summary>Agregar una línea a mano</summary>
+        <div class="fila2" style="margin-top:8px">
+          <div class="campo" style="flex:0 0 92px">
+            <label for="edLinea">Línea</label>
+            <input type="text" id="edLinea" placeholder="402" inputmode="numeric" autocomplete="off">
+          </div>
+          <div class="campo">
+            <label for="edVariante">Recorrido</label>
+            <select id="edVariante"></select>
+          </div>
+        </div>
+      </details>
+      <div id="edNotaVar" class="nota"></div>
+      <div class="campo">
+        <label for="edTitulo">Título</label>
+        <input type="text" id="edTitulo" placeholder="Corte en Av. Italia y Comercio" autocomplete="off">
+      </div>
+      <div class="campo">
+        <label for="edMotivo">Motivo</label>
+        <input type="text" id="edMotivo" placeholder="Obra, evento, siniestro…" autocomplete="off">
+      </div>
+      <div class="campo">
+        <label for="edPrincipal">Principal <span class="ofi">formulario</span></label>
+        <input type="text" id="edPrincipal" placeholder="Av. Italia" autocomplete="off">
+      </div>
+      <div class="campo">
+        <label for="edEntre">Entre <span class="ofi">formulario</span></label>
+        <input type="text" id="edEntre" placeholder="Ricaldoni y Comercio" autocomplete="off">
+      </div>
+      <div class="herr" id="dibujandoSel" style="margin:10px 0 4px; display:none"></div>
+      <div class="hint" id="edAyudaSentido" style="margin-bottom:8px"></div>
+      <div class="campo">
+        <label for="edRecorrido">Recorrido <span class="ofi">formulario</span></label>
+        <textarea id="edRecorrido" placeholder="Calles por las que circula el desvío"></textarea>
+        <div class="hint" style="margin-top:3px">Se escribe solo con la calle de cada punto que marcás. Se puede corregir; si lo editás, deja de reescribirse.</div>
+      </div>
+      <div class="campo">
+        <label for="edDesde">Desde</label>
+        <input type="text" id="edDesde" placeholder="05/09/2026 14:30" inputmode="numeric" autocomplete="off">
+      </div>
+      <div class="campo">
+        <label for="edHasta">Hasta (opcional)</label>
+        <input type="text" id="edHasta" placeholder="05/09/2026 18:00" inputmode="numeric" autocomplete="off">
+        <div class="hint" style="margin-top:3px">Día/mes/año y hora. Si no se pone la hora, queda a las 00:00.</div>
+      </div>
+
+      <h2 style="margin-top:12px">Trazado y paradas</h2>
+      <div class="herr">
+        <button class="chip" id="h_recorrido" aria-pressed="false">✎ Recorrido provisorio</button>
+        <button class="chip" id="h_suspender" aria-pressed="false">Paradas suspendidas</button>
+        <button class="chip" id="h_provisoria" aria-pressed="false">+ Parada provisoria</button>
+      </div>
+      <div id="edAyuda"></div>
+      <div class="herr">
+        <button class="mini" id="btnCalles">Rehacer calles</button>
+        <button class="mini" id="btnDeshacer">Deshacer punto</button>
+        <button class="mini" id="btnBorrarTrazo">Borrar trazado</button>
+      </div>
+      <div id="edResumen"></div>
+
+      <div class="campo">
+        <label for="edObs">Observaciones para el personal</label>
+        <textarea id="edObs" placeholder="Indicaciones prácticas: por dónde entra, dónde para, a quién avisar…"></textarea>
+      </div>
+
+      <div class="herr" style="margin-top:10px">
+        <button class="chip ok" id="btnPublicar">Publicar</button>
+        <button class="chip primario" id="btnBorrador">Guardar borrador</button>
+        <button class="chip" id="btnFinalizar">Finalizar</button>
+      </div>
+      <div class="herr">
+        <button class="mini" id="btnCerrarEditor">Cerrar sin guardar</button>
+        <button class="chip peligro" id="btnEliminar">Eliminar</button>
+      </div>
+    </section>
+  </aside>
+
+  <div id="map"></div>
 </main>
 
-<!-- Modal detalle -->
-<div class="modal-fondo" id="m-detalle"><div class="modal">
-  <div class="cab"><h3 id="d-titulo"></h3><button data-cerrar>×</button></div>
-  <div class="cuerpo"><dl id="d-dl"></dl><div id="d-mapa" class="mapa"></div><div class="mapa-estado" id="d-mapa-estado"></div></div>
-  <div class="pie" id="d-pie"></div>
-</div></div>
-
-<!-- Modal login -->
-<div class="modal-fondo" id="m-login"><div class="modal" style="max-width:380px">
-  <div class="cab"><h3>Ingresar</h3><button data-cerrar>×</button></div>
-  <div class="cuerpo">
-    <div class="campo" style="margin-bottom:10px"><label>Correo</label><input id="l-email" type="email" placeholder="nombre@imm.gub.uy"></div>
-    <div class="campo"><label>Contraseña</label><input id="l-pass" type="password"></div>
-    <p class="muted peq" id="l-error" style="color:var(--rojo)"></p>
+<!-- ingreso -->
+<div class="modal" id="login">
+  <div class="caja">
+    <h3>Ingresar</h3>
+    <p>El sistema es de uso interno: hace falta cuenta para consultar los desvíos.
+       Quienes además están habilitados pueden cargarlos y publicarlos.
+       Si no tenés cuenta, pedila a quien administra el sistema.</p>
+    <div class="campo">
+      <label for="email">Correo institucional</label>
+      <input type="email" id="email" autocomplete="username" placeholder="nombre@imm.gub.uy">
+    </div>
+    <div class="campo">
+      <label for="pass">Contraseña</label>
+      <input type="password" id="pass" autocomplete="current-password">
+    </div>
+    <div class="acciones">
+      <button class="mini" id="btnCerrarLogin">Cancelar</button>
+      <button class="chip primario" id="btnEntrar">Entrar</button>
+    </div>
   </div>
-  <div class="pie"><button class="btn" id="l-entrar">Ingresar</button></div>
-</div></div>
-
-<div class="toast" id="toast"></div>
-
-<script>
-/* =====================================================================
-   CONFIGURACIÓN — completar con la "anon public key" del proyecto
-   (Supabase → Project Settings → API). Es la misma que usa Mapadesvíos.
-   ===================================================================== */
-const CONFIG = {
-  SUPABASE_URL: 'https://vxwjxygjdirzxykefzaw.supabase.co',
-  SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ4d2p4eWdqZGlyenh5a2VmemF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg1MjEzNDQsImV4cCI6MjEwNDA5NzM0NH0.peu3l7slz7vYpqpH6r9wOiTjHWdNKDtl1rwCNoMH4es',
-  TABLA: 'registro_desvios',
-  BUCKET: 'comunicados-desvios'
-};
-
-/* ===================== LECTOR DE COMUNICADOS (inicio) ===================== */
-const MESES = {enero:1,febrero:2,marzo:3,abril:4,mayo:5,junio:6,julio:7,agosto:8,setiembre:9,septiembre:9,octubre:10,noviembre:11,diciembre:12};
-
-function pad2(n){ return String(n).padStart(2,'0'); }
-
-function fechaValida(d,m,a){
-  if(m<1||m>12||d<1||d>31) return null;
-  const f = new Date(a, m-1, d);
-  if(f.getMonth()!==m-1) return null;
-  return `${a}-${pad2(m)}-${pad2(d)}`;
-}
-
-function buscarFechas(texto, anioBase){
-  const out = [];
-  const reNum = /\b(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?\b/g;
-  const reTxt = /\b(\d{1,2})(?:º|°)?\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|setiembre|septiembre|octubre|noviembre|diciembre)(?:\s+(?:de|del)\s+(\d{4}))?/gi;
-  let m;
-  while((m = reNum.exec(texto))){
-    let a = m[3] ? parseInt(m[3],10) : anioBase;
-    if(a < 100) a += 2000;
-    const iso = fechaValida(parseInt(m[1],10), parseInt(m[2],10), a);
-    if(iso) out.push({iso, idx:m.index, sinAnio:!m[3]});
-  }
-  while((m = reTxt.exec(texto))){
-    const a = m[3] ? parseInt(m[3],10) : anioBase;
-    const iso = fechaValida(parseInt(m[1],10), MESES[m[2].toLowerCase()], a);
-    if(iso) out.push({iso, idx:m.index, sinAnio:!m[3]});
-  }
-  return out.sort((x,y)=>x.idx-y.idx);
-}
-
-function clasificarFecha(texto, idx){
-  let ctx = texto.slice(Math.max(0, idx-45), idx).toLowerCase();
-  ctx = ctx.slice(ctx.lastIndexOf('\n') + 1);   // solo el renglón de la fecha
-  if(/montevideo,?\s*$/.test(ctx) || /fecha\s*(de\s*emisi[oó]n)?\s*:?\s*$/.test(ctx)) return 'ignorar';
-  const ultimo = (re) => { let p=-1, mm; re.lastIndex=0; while((mm=re.exec(ctx))) p = mm.index; return p; };
-  const pFin = ultimo(/(hasta|finaliza|finalizar[aá]|culmina|termina|retoma|vuelve|regresa|\bal\b|\by el\b)/g);
-  const pIni = ultimo(/(desde|a partir|inicia|comienza|comenzar[aá]|\bdel\b|\bel d[ií]a\b)/g);
-  if(pFin<0 && pIni<0) return null;
-  return pFin > pIni ? 'fin' : 'inicio';
-}
-
-function esCodigoLinea(tok){
-  return /^(?:[A-Z]{1,3}\d{1,3}[A-Z]?|\d{1,3}[A-Z]?|[A-Z])$/.test(tok) && !/^(?:Y|E|O|A)$/.test(tok);
-}
-
-function buscarLineas(texto){
-  const set = new Set();
-  for(const m of texto.matchAll(/^\s*((?:[A-Z]{0,3}\d{1,3}[A-Z]?\s*,\s*){2,}[A-Z]{0,3}\d{1,3}[A-Z]?)\b/gm)){
-    m[1].split(/\s*,\s*/).forEach(t => esCodigoLinea(t) && set.add(t));
-  }
-  const re = /l[ií]neas?\s*(?:n[º°o]\.?\s*)?[:\-–]?\s*([^\n]{1,160})/gi;
-  let m;
-  while((m = re.exec(texto))){
-    const toks = m[1].split(/[\s,;\/()]+/).filter(Boolean);
-    let tomadas = 0, saltadas = 0;
-    for(let i = 0; i < toks.length; i++){
-      const t = toks[i].replace(/[.:]+$/,'');
-      if(/^(y|e|las?|n[º°o]\.?|nros?\.?|números?)$/i.test(t)) continue;
-      if(/^\d+$/.test(t) && /^(de|del)$/i.test(toks[i+1] || '')) break;   // "25 de Mayo", "18 de Julio": es una calle
-      if(esCodigoLinea(t)){ set.add(t); tomadas++; continue; }
-      if(/[a-záéíóúñ]/.test(t) && tomadas>0) break;   // terminó la lista
-      if(/[a-záéíóúñ]{2,}/i.test(t) && tomadas===0 && ++saltadas > 3) break;  // "por Colonia", "de la"…
-    }
-  }
-  return [...set];
-}
-
-function buscarParadas(lineas){
-  const codigos = new Set();
-  const detalle = [];
-  const reInicio = /(parada[s]?[^\n]{0,60}suspend|suspend[^\n]{0,60}parada|parada[s]?[^\n]{0,40}(sin servicio|no (se )?(atender|operativ|habilitad)))/i;
-  const reFin = /^(recorrido|ida\b|vuelta\b|paradas?\s+(provisori|habilitad|alternativ)|observaci|l[ií]neas?\b|desv[ií]o\b|se\s+recuerda|atentamente)/i;
-  for(let i=0;i<lineas.length;i++){
-    if(!reInicio.test(lineas[i])) continue;
-    const bloque = [lineas[i]];
-    for(let j=i+1;j<lineas.length && j<i+30;j++){
-      if(reFin.test(lineas[j].trim())) break;
-      bloque.push(lineas[j]);
-    }
-    for(const l of bloque){
-      detalle.push(l.trim());
-      let mm;
-      const reCod = /(?:parada|n[º°o]\.?|c[oó]d(?:igo)?\.?)\s*:?\s*(\d{3,5})\b/gi;
-      while((mm = reCod.exec(l))) codigos.add(mm[1]);
-      const ini = l.match(/^\s*(\d{3,5})\b/);
-      if(ini) codigos.add(ini[1]);
-      const lista = l.match(/(?:paradas?|n[º°o]s?\.?)\s*:?\s*((?:\d{3,5}\s*(?:,|y|e|-|\/)\s*)+\d{3,5})/i);
-      if(lista) lista[1].split(/\s*(?:,|y|e|-|\/)\s*/).forEach(c=>codigos.add(c));
-    }
-  }
-  if(!codigos.size && detalle.length){
-    const sinTitulo = detalle.join(' ').replace(/^.*?(suspendidas?|sin servicio|no se atender[aá]n?)\s*:?\s*/i, '');
-    paradasDeValor(sinTitulo).forEach(p => codigos.add(p));
-  }
-  return { codigos:[...codigos], detalle: detalle.filter(Boolean).join('\n') };
-}
-
-function buscarTitulo(lineas){
-  const iDes = lineas.findIndex(l => /^\s*desv[ií]o\s*$/i.test(l));
-  if(iDes >= 0 && lineas[iDes+1] && lineas[iDes+1].trim().length >= 8 && !RE_ETIQUETA.test(lineas[iDes+1].trim())) return lineas[iDes+1].trim();
-  const conDesvio = lineas.find(l => /desv[ií]o/i.test(l) && l.trim().length >= 8 && l.trim().length <= 160);
-  if(conDesvio) return conDesvio.trim();
-  const primera = lineas.find(l => l.trim().length >= 10 && !/^(montevideo|intendencia|divisi[oó]n|unidad)/i.test(l.trim()));
-  return primera ? primera.trim() : '';
-}
-
-function paradasDeValor(valor){
-  const v = (valor||'').replace(/\s+/g,' ').trim();
-  if(!v || /^(-+|n\/?a|ninguna?s?|sin\b|no\b)/i.test(v)) return [];   // "No se suspenden paradas", "Sin paradas", "Ninguna", "-" 
-  const esq = v.match(/^(.+?)\s+(?:en\s+)?esq(?:uina|\.)?\s+(?:con\s+)?(.+?)\.?$/i);
-  if(esq && !/\besq/i.test(esq[2]) && /,|\sy\s/.test(esq[2])){
-    return esq[2].split(/\s*,\s*|\s+y\s+/).map(s=>s.trim()).filter(Boolean).map(s => `${esq[1].trim()} esq. ${s}`);
-  }
-  const codigos = v.match(/\b\d{3,5}\b/g);
-  // Si son números de parada sueltos, usar los números; si no, cada esquina es una parada
-  if(codigos && codigos.length && v.replace(/[\d\s,;y\-\/.]|n[º°o]/gi,'').length < 10) return [...new Set(codigos)];
-  return v.split(/\s*[;,]\s*|\s+-\s+|\s+\/\s+/).flatMap(separarEsquinas).map(s=>s.replace(/\.+$/,'').trim()).filter(s=>s.length>2);
-}
-// "Solano López esq. Ramos y Solano López esq. Rivera" → dos paradas (sin romper "Herrera y Reissig esq. …")
-function separarEsquinas(s){
-  if((s.match(/\besq/gi)||[]).length < 2) return [s];
-  const partes = []; let resto = s;
-  for(;;){
-    const re = /\s+y\s+/g; let m, corte = -1;
-    while((m = re.exec(resto))){
-      if(/\besq/i.test(resto.slice(0, m.index)) && /\besq/i.test(resto.slice(m.index + m[0].length))){ corte = m.index; break; }
-    }
-    if(corte < 0){ partes.push(resto); break; }
-    partes.push(resto.slice(0, corte)); resto = resto.slice(corte).replace(/^\s+y\s+/, '');
-  }
-  return partes;
-}
-
-/* Lee comunicados armados como tabla de dos columnas (etiqueta | dato).
-   Recibe las piezas de texto con su posición y devuelve [{etiqueta, valor}] o null. */
-const RE_ETIQUETA = /^(calle principal|calle|principal|v[ií]as? principal(es)?|entre|fecha|hora|horario|motivo|l[ií]neas?\b|paradas? suspendidas?|paradas? suprimidas?|paradas? provisorias?|provisorias?|modificado|observaciones?|recorrido)/i;
-function camposDeTabla(paginas){
-  const campos = [];
-  for(const items of paginas){
-    const etiquetas0 = items.filter(it => RE_ETIQUETA.test(it.s.trim()));
-    if(etiquetas0.length < 3) continue;
-    const xEtiq = Math.min(...etiquetas0.map(it=>it.x));
-    const xValores = items.filter(it => it.x > xEtiq + 60 && etiquetas0.some(e => Math.abs(e.y-it.y) < 2)).map(it=>it.x);
-    if(!xValores.length) continue;
-    const corte = (xEtiq + Math.min(...xValores)) / 2;
-    const yMax = Math.max(...etiquetas0.map(e=>e.y)) + 20, yMin = Math.min(...etiquetas0.map(e=>e.y)) - 40;
-    const enTabla = items.filter(it => it.y <= yMax && it.y >= yMin && it.x >= xEtiq - 5);
-    const filas = (lado) => {
-      const fs = [];
-      for(const it of enTabla.filter(lado)){
-        let f = fs.find(f => Math.abs(f.y - it.y) < 2);
-        if(!f){ f = {y:it.y, items:[]}; fs.push(f); }
-        f.items.push(it);
-      }
-      fs.forEach(f => { f.items.sort((a,b)=>a.x-b.x); let t='', fin=null;
-        for(const it of f.items){ if(fin!==null && it.x-fin>1.5 && !t.endsWith(' ')) t+=' '; t+=it.s; fin=it.x+it.w; }
-        f.t = t.replace(/\s+/g,' ').trim(); });
-      return fs.filter(f=>f.t).sort((a,b)=>b.y-a.y);
-    };
-    const izq = filas(it => it.x < corte), der = filas(it => it.x >= corte);
-    // Agrupar renglones de etiqueta (una etiqueta puede ocupar 2 renglones)
-    const bloques = [];
-    for(const f of izq){
-      const ult = bloques[bloques.length-1];
-      if(ult && !RE_ETIQUETA.test(f.t) && ult.yInf - f.y < 20){ ult.t += ' ' + f.t; ult.yInf = f.y; }
-      else bloques.push({t:f.t, ySup:f.y, yInf:f.y});
-    }
-    bloques.forEach(b => b.c = (b.ySup + b.yInf)/2);
-    // Repartir los renglones de la derecha entre las etiquetas (celdas centradas verticalmente)
-    const n = der.length, k = bloques.length, INF = 1e9, VACIO = 15;
-    // No cortar entre renglones seguidos del mismo párrafo (interlineado normal)
-    const alturas = der.flatMap(f => f.items.map(it => it.h || 0)).filter(Boolean).sort((a,b)=>a-b);
-    const letra = alturas.length ? alturas[Math.floor(alturas.length/2)] : 10;
-    // Un renglón a la misma altura que una etiqueta pertenece a esa etiqueta
-    const ancla = der.map(f => { for(let b=0;b<bloques.length;b++){ if(Math.abs(bloques[b].ySup - f.y) < 2.5) return b; } return -1; });
-    const corteOk = (p) => p===0 || p===n || ancla[p] >= 0 || (der[p-1].y - der[p].y) > letra * 1.6;
-    const costo = (i, j, b) => {
-      if(i===j) return VACIO;
-      if(!corteOk(i) || !corteOk(j)) return INF;
-      for(let r=i;r<j;r++) if(ancla[r] >= 0 && ancla[r] !== b) return INF; let s=0; for(let r=i;r<j;r++) s+=der[r].y; return Math.abs(s/(j-i) - bloques[b].c); };
-    const dp = Array.from({length:k+1}, () => Array(n+1).fill(INF)), desde = Array.from({length:k+1}, () => Array(n+1).fill(0));
-    dp[0][0] = 0;
-    for(let b=1;b<=k;b++) for(let j=0;j<=n;j++) for(let i=0;i<=j;i++){
-      const c = dp[b-1][i] + costo(i, j, b-1);
-      if(c < dp[b][j]){ dp[b][j] = c; desde[b][j] = i; }
-    }
-    const partes = []; let j = n;
-    for(let b=k;b>=1;b--){ const i = desde[b][j]; partes[b-1] = der.slice(i, j).map(f=>f.t).join(' '); j = i; }
-    bloques.forEach((b, idx) => campos.push({ etiqueta:b.t, valor:(partes[idx]||'').trim() }));
-  }
-  return campos.length >= 3 ? campos : null;
-}
-
-function analizarComunicado(texto, anioBase, campos){
-  const p = analizarPlano(texto, anioBase);
-  if(!campos) return p;
-  const t = analizarCampos(campos, texto, anioBase);
-  // Lo que la tabla no trae se completa con lo leído en el texto completo
-  return {
-    titulo: t.tieneTitulo ? t.titulo : p.titulo,
-    lineas: [...new Set([...t.lineas, ...p.lineas])],
-    inicio: t.inicio || p.inicio,
-    fin: t.inicio ? t.fin : p.fin,
-    sinFin: t.inicio ? t.sinFin : p.sinFin,
-    paradas: t.tieneParadas ? t.paradas : p.paradas,
-    detalleParadas: t.detalleParadas || p.detalleParadas
-  };
-}
-
-function analizarPlano(texto, anioBase){
-  const lineas = texto.split('\n').map(l=>l.replace(/\s+/g,' ').trim()).filter(Boolean);
-  const plano = lineas.join('\n');
-  const fechas = fechasDe(plano, anioBase);
-  let inicio=null, fin=null; const libres=[];
-  for(const f of fechas){
-    const c = clasificarFecha(plano, f.idx);
-    if(c==='ignorar') continue;
-    if(c==='inicio' && !inicio) inicio = f.iso;
-    else if(c==='fin' && !fin) fin = f.iso;
-    else if(c===null) libres.push(f.iso);
-  }
-  if(!inicio && libres.length) inicio = libres.shift();
-  if(!fin){
-    const posteriores = libres.filter(x => !inicio || x > inicio).sort();
-    if(posteriores.length) fin = posteriores[posteriores.length-1];
-  }
-  // Desvío de un solo día ("el día 28/11 de 18 a 23 h")
-  const validas = fechas.filter(f => clasificarFecha(plano, f.idx) !== 'ignorar');
-  const sinFin0 = /hasta\s+nuevo\s+aviso|por\s+tiempo\s+indeterminado|sin\s+fecha\s+de\s+finalizaci/i.test(plano);
-  if(inicio && !fin && !sinFin0 && validas.length === 1 &&
-     !/(a\s+partir|desde)\s+(del?|el)?\s*(d[ií]a\s*)?((lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\s*)?$/i.test(plano.slice(Math.max(0, validas[0].idx-30), validas[0].idx))) fin = inicio;
-  if(inicio && fin && fin < inicio){ const t=inicio; inicio=fin; fin=t; }
-  const sinFin = /hasta\s+nuevo\s+aviso|por\s+tiempo\s+indeterminado|sin\s+fecha\s+de\s+finalizaci/i.test(plano);
-  const par = buscarParadas(lineas);
-  return {
-    titulo: buscarTitulo(lineas),
-    lineas: buscarLineas(plano),
-    inicio, fin: sinFin ? null : fin, sinFin,
-    paradas: par.codigos,
-    detalleParadas: par.detalle
-  };
-}
-function fechasDe(texto, anioBase){
-  const hoy = new Date(); hoy.setHours(0,0,0,0);
-  const fs = buscarFechas(texto, anioBase);
-  // "6 de enero" sin año escrito en diciembre → enero del año siguiente
-  for(const f of fs){
-    if(f.sinAnio && (hoy - new Date(f.iso+'T00:00:00')) > 120*864e5) f.iso = String(parseInt(f.iso.slice(0,4))+1) + f.iso.slice(4);
-  }
-  return fs;
-}
-
-const DIAS_SEM = {domingo:0, lunes:1, martes:2, miercoles:3, 'miércoles':3, jueves:4, viernes:5, sabado:6, 'sábado':6};
-function fechaEmision(texto){
-  const m = texto.match(/montevideo,?\s*(\d{1,2})\s+de\s+([a-záéíóú]+)\s+(?:de|del)\s+(\d{4})/i);
-  const mes = m && MESES[m[2].toLowerCase()];
-  return mes ? new Date(+m[3], mes-1, +m[1]) : new Date();
-}
-// "Domingo 29", "sábado 28 y domingo 29", "del 28 al 30": busca el próximo día con ese número (y ese día de la semana)
-function diasSinMes(t, base){
-  const limpio = t.replace(/\d{1,2}[:.]\d{2}\s*(h(s|oras)?)?/gi, ' ');
-  const out = [], re = /(?:\b(domingo|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado)\s+)?\b(\d{1,2})\b/gi;
-  let m;
-  while((m = re.exec(limpio))){
-    const n = +m[2]; if(n < 1 || n > 31) continue;
-    const dow = m[1] ? DIAS_SEM[m[1].toLowerCase()] : null;
-    const d = new Date(base); d.setHours(0,0,0,0); d.setDate(d.getDate() - 3);
-    for(let i=0;i<70;i++){
-      if(d.getDate() === n && (dow === null || d.getDay() === dow)){ out.push(`${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`); break; }
-      d.setDate(d.getDate()+1);
-    }
-  }
-  return out.sort();
-}
-
-function analizarCampos(campos, texto, anioBase){
-  const val = (re) => (campos.find(c => re.test(c.etiqueta)) || {}).valor || '';
-  const bloquesLineas = campos.filter(c => /^l[ií]neas?\b/i.test(c.etiqueta));
-  const lineas = [...new Set(bloquesLineas.flatMap(c => buscarLineas(c.etiqueta + (/\d/.test(c.etiqueta) ? '' : ' ' + c.valor))))];
-  // Fechas: solo del campo Fecha
-  const textoFecha = val(/^fecha/i);
-  let inicio=null, fin=null; const libres=[];
-  for(const f of fechasDe(textoFecha, anioBase)){
-    const c = clasificarFecha(textoFecha, f.idx);
-    if(c==='inicio' && !inicio) inicio = f.iso;
-    else if(c==='fin' && !fin) fin = f.iso;
-    else libres.push(f.iso);
-  }
-  if(!inicio && libres.length) inicio = libres.shift();
-  if(!fin && libres.length) fin = libres.pop();
-  if(!inicio){
-    const dias = diasSinMes(textoFecha, fechaEmision(texto));
-    if(dias.length){ inicio = dias[0]; fin = dias[dias.length-1]; }
-  }
-  if(inicio && !fin && fechasDe(textoFecha, anioBase).length === 1 && !/a partir|desde/i.test(textoFecha)) fin = inicio;
-  const sinFin = /hasta\s+nuevo\s+aviso|indeterminad|sin\s+fecha/i.test(textoFecha);
-  const calle = val(/^(calle|principal|v[ií]as? principal)/i), entre = val(/^entre/i), motivo = val(/^motivo/i);
-  let titulo = calle ? calle + (entre ? ` (${entre})` : '') : '';
-  if(motivo) titulo = titulo ? `${titulo} – ${motivo}` : motivo;
-  const obs = [];
-  const hora = val(/^(hora|horario)/i); if(hora) obs.push('Hora: ' + hora);
-  bloquesLineas.forEach(c => c.valor && obs.push(c.etiqueta + ': ' + c.valor));
-  const prov = val(/^(paradas? )?provisori/i); if(prov) obs.push('Paradas provisorias: ' + prov);
-  campos.filter(c => c.valor && !/^(calle|principal|v[ií]as? principal|entre|fecha|hora|horario|motivo|l[ií]neas?\b|paradas?|provisori|observaci|modificado)/i.test(c.etiqueta))
-        .forEach(c => obs.push(c.etiqueta + ': ' + c.valor));
-  const nota = val(/^observaci/i); if(nota) obs.push('Observaciones: ' + nota);
-  return {
-    tieneTitulo: !!titulo, tieneParadas: campos.some(c => /^paradas? (suspendid|suprimid)/i.test(c.etiqueta)),
-    titulo: titulo || buscarTitulo(texto.split('\n')),
-    lineas, inicio, fin: sinFin ? null : fin, sinFin,
-    paradas: paradasDeValor(val(/^paradas? (suspendid|suprimid)/i)),
-    detalleParadas: obs.join('\n')
-  };
-}
-/* ===================== LECTOR DE COMUNICADOS (fin) ===================== */
-
-if (window.pdfjsLib) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-}
-
-async function textoDePDF(file){
-  const pdf = await pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise;
-  const salida = [], paginas = [];
-  for(let p=1;p<=pdf.numPages;p++){
-    const page = await pdf.getPage(p);
-    const tc = await page.getTextContent();
-    paginas.push(tc.items.filter(it => it.str && it.str.trim()).map(it => ({x:it.transform[4], y:it.transform[5], w:it.width||0, h:it.height||0, s:it.str.replace(/\u200b/g,'')})));
-    const filas = [];
-    for(const it of tc.items){
-      if(!it.str || !it.str.trim()) continue;
-      const y = it.transform[5], x = it.transform[4];
-      let fila = filas.find(f => Math.abs(f.y - y) < 3);
-      if(!fila){ fila = {y, items:[]}; filas.push(fila); }
-      fila.items.push({x, s:it.str, w:it.width||0});
-    }
-    filas.sort((a,b)=>b.y-a.y);
-    for(const f of filas){
-      f.items.sort((a,b)=>a.x-b.x);
-      let linea='', finAnt=null;
-      for(const it of f.items){
-        if(finAnt!==null && it.x - finAnt > 1.5 && !linea.endsWith(' ')) linea += ' ';
-        linea += it.s; finAnt = it.x + it.w;
-      }
-      salida.push(linea);
-    }
-  }
-  return { texto: salida.join('\n').replace(/\u200b/g,''), paginas };
-}
-
-/* ===================== Utilidades ===================== */
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const iso = (d) => `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
-const deISO = (s) => { const [a,m,d] = s.split('-').map(Number); return new Date(a, m-1, d); };
-const fmt = (s) => s ? s.split('-').reverse().join('/') : '—';
-const sumarDias = (s, n) => { const d = deISO(s); d.setDate(d.getDate()+n); return iso(d); };
-const hoyISO = () => iso(new Date());
-// Fechas en pantalla siempre dd/mm/aaaa (sin depender del idioma del navegador)
-const aTexto = (s) => s ? s.split('-').reverse().join('/') : '';
-function aISO(t){
-  const m = String(t||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
-  if(!m) return '';
-  let a = parseInt(m[3],10); if(a < 100) a += 2000;
-  return fechaValida(parseInt(m[1],10), parseInt(m[2],10), a) || '';
-}
-const normLinea = (s) => String(s).toUpperCase().replace(/\s+/g,'');
-const listaDeTexto = (s) => s.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
-// Colores bien distintos entre sí; dos desvíos que coinciden en días nunca comparten color
-const COLORES = ['#003580','#0b7a75','#7c3aed','#c2410c','#be123c','#15803d','#0e7490','#a16207','#4b5563','#db2777'];
-let COLOR_ASIG = {};
-function asignarColores(){
-  COLOR_ASIG = {};
-  const orden = [...S.desvios].sort((a,b) => a.fecha_inicio < b.fecha_inicio ? -1 : a.fecha_inicio > b.fecha_inicio ? 1 : (a.id < b.id ? -1 : 1));
-  const activos = [];   // {fin, color}
-  for(const d of orden){
-    for(let i = activos.length-1; i >= 0; i--) if(activos[i].fin < d.fecha_inicio) activos.splice(i,1);
-    const usados = new Set(activos.map(a => a.color));
-    let c = 0; while(usados.has(c) && c < COLORES.length-1) c++;
-    COLOR_ASIG[d.id] = c;
-    activos.push({fin: d.fecha_fin || '9999-12-31', color: c});
-  }
-}
-const colorDe = (id) => COLORES[(COLOR_ASIG[id] ?? 0) % COLORES.length];
-function proxHabil(hoy){ const dow = deISO(hoy).getDay(); return sumarDias(hoy, dow===5?3 : dow===6?2 : 1); }
-function toast(msg, ms=2600){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', ms); }
-
-function estadoDe(d, hoy=hoyISO()){
-  if(d.fecha_inicio > hoy) return 'programado';
-  if(!d.fecha_fin || d.fecha_fin >= hoy) return 'vigente';
-  if(!d.paradas_levantadas && (d.paradas_suspendidas||[]).length) return 'pendiente';
-  return 'finalizado';
-}
-const ETIQUETA = {vigente:'Vigente', programado:'Programado', finalizado:'Finalizado', pendiente:'Paradas sin levantar'};
-const badge = (e) => `<span class="badge b-${e}">${ETIQUETA[e]}</span>`;
-const chips = (arr) => (arr||[]).map(l=>`<span class="chip">${esc(l)}</span>`).join('');
-const activoEn = (d, dia) => d.fecha_inicio <= dia && (!d.fecha_fin || d.fecha_fin >= dia);
-const urlPDF = (d) => d.pdf_path ? sb.storage.from(CONFIG.BUCKET).getPublicUrl(d.pdf_path).data.publicUrl : null;
-
-/* ===================== Estado y datos ===================== */
-const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
-const S = { desvios:[], user:null, mes:new Date(), editando:null, archivo:null };
-S.mes.setDate(1);
-
-async function cargar(){
-  const { data, error } = await sb.from(CONFIG.TABLA).select('*').order('fecha_inicio', {ascending:false});
-  if(error){ toast('No se pudieron cargar los desvíos: ' + error.message, 5000); return; }
-  S.desvios = data || [];
-  render();
-}
-
-function render(){ asignarColores(); renderAlertas(); renderCalendario(); renderListado(); }
-
-/* ===================== Alertas ===================== */
-function renderAlertas(){
-  const hoy = hoyISO(), prox = proxHabil(hoy);
-  const grupos = [
-    { k:'hoy',  cls:'rojo',    titulo:'Finalizan hoy', lista: S.desvios.filter(d => d.fecha_fin === hoy), accion:true, fecha:'fin' },
-    { k:'prox', cls:'ambar',   titulo:`Finalizan el ${fmt(prox).slice(0,5)}`, lista: S.desvios.filter(d => d.fecha_fin && d.fecha_fin > hoy && d.fecha_fin <= prox), fecha:'fin' },
-    { k:'pend', cls:'violeta', titulo:'Paradas sin levantar', sub:'desvíos ya finalizados', lista: S.desvios.filter(d => estadoDe(d, hoy) === 'pendiente' && d.fecha_fin >= sumarDias(hoy, -60)).sort((a,b) => a.fecha_fin < b.fecha_fin ? -1 : 1), accion:true, fecha:'fin' },
-    { k:'susp', cls:'azul',    titulo:'Paradas suspendidas hoy', sub:'desvíos vigentes', lista: S.desvios.filter(d => activoEn(d, hoy) && (d.paradas_suspendidas||[]).length).sort((a,b) => (a.fecha_fin||'9999') < (b.fecha_fin||'9999') ? -1 : 1), fecha:'hasta' },
-  ];
-  if(S.alertaAbierta && !grupos.some(g => g.k === S.alertaAbierta && g.lista.length)) S.alertaAbierta = null;
-  const tiles = grupos.map(g => `
-    <button class="tile ${g.cls} ${S.alertaAbierta === g.k ? 'abierto' : ''} ${g.lista.length ? '' : 'cero'}" data-alerta="${g.k}" ${g.lista.length ? '' : 'disabled'}>
-      <span class="num">${g.lista.length}</span>
-      <span class="lbl">${g.titulo}${g.sub ? `<small>${g.sub}</small>` : ''}</span>
-      ${g.lista.length ? `<span class="flecha">${S.alertaAbierta === g.k ? '▴' : '▾'}</span>` : ''}
-    </button>`).join('');
-  const g = grupos.find(x => x.k === S.alertaAbierta);
-  const lineasCortas = (ls=[]) => chips(ls.slice(0,4)) + (ls.length > 4 ? `<span class="chip mas-chip" title="${esc(ls.join(', '))}">+${ls.length-4}</span>` : '');
-  const panel = !g ? '' : `
-    <div class="panel-alerta ${g.cls}">
-      <div class="panel-top"><b>${g.titulo}</b>${g.sub ? ` <span class="muted peq">· ${g.sub}</span>` : ''}
-        ${g.accion && S.user && g.lista.some(d => (d.paradas_suspendidas||[]).length && !d.paradas_levantadas) && g.lista.length > 1
-          ? `<button class="btn-sec btn-chico" data-levantar-todas="${g.k}">✓ Marcar todas como levantadas</button>` : ''}</div>
-      <table class="tabla-alerta"><tbody>
-        ${g.lista.map(d => `
-          <tr data-ver="${d.id}">
-            <td class="c-lin">${lineasCortas(d.lineas)}</td>
-            <td class="c-tit" title="${esc(d.titulo)}">${esc(d.titulo)}</td>
-            <td class="c-par" title="${esc((d.paradas_suspendidas||[]).join(' · '))}">${(d.paradas_suspendidas||[]).length} parada${(d.paradas_suspendidas||[]).length === 1 ? '' : 's'}</td>
-            <td class="c-fec">${g.fecha === 'hasta' ? (d.fecha_fin ? 'hasta ' + fmt(d.fecha_fin).slice(0,5) : 'sin fin') : 'fin ' + fmt(d.fecha_fin).slice(0,5)}</td>
-            <td class="c-acc">${g.accion && S.user && (d.paradas_suspendidas||[]).length && !d.paradas_levantadas ? `<button class="btn-sec btn-chico" data-levantar="${d.id}" title="Marcar paradas levantadas">✓ Levantadas</button>` : ''}</td>
-          </tr>`).join('')}
-      </tbody></table>
-    </div>`;
-  $('alertas').innerHTML = `<div class="tiles">${tiles}</div>${panel}`;
-}
-
-async function levantarTodas(k){
-  if(!S.user) return abrir('m-login');
-  const hoy = hoyISO();
-  const lista = S.desvios.filter(d => (d.paradas_suspendidas||[]).length && !d.paradas_levantadas &&
-    (k === 'hoy' ? d.fecha_fin === hoy : estadoDe(d, hoy) === 'pendiente'));
-  if(!lista.length || !confirm(`¿Marcar como levantadas las paradas de ${lista.length} desvíos?`)) return;
-  const { error } = await sb.from(CONFIG.TABLA)
-    .update({ paradas_levantadas:true, levantadas_por:S.user.email, levantadas_en:new Date().toISOString() })
-    .in('id', lista.map(d => d.id));
-  if(error) return toast('Error: ' + error.message, 5000);
-  toast(`${lista.length} desvíos marcados como levantados`); cargar();
-}
-
-/* ===================== Calendario ===================== */
-function renderCalendario(){
-  const y = S.mes.getFullYear(), m = S.mes.getMonth();
-  $('mes-titulo').textContent = S.mes.toLocaleDateString('es-UY', {month:'long', year:'numeric'});
-  const primero = new Date(y, m, 1);
-  const offset = (primero.getDay() + 6) % 7;
-  const inicio = new Date(y, m, 1 - offset);
-  const hoy = hoyISO();
-  let html = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map(d=>`<div class="dow">${d}</div>`).join('');
-  for(let i=0;i<42;i++){
-    const f = new Date(inicio); f.setDate(inicio.getDate()+i);
-    const dia = iso(f);
-    if(i>=35 && f.getMonth()!==m) break;
-    const evs = S.desvios.filter(d => activoEn(d, dia));
-    const max = 3;
-    html += `<div class="dia ${f.getMonth()!==m?'fuera':''} ${dia===hoy?'hoy':''}" data-dia="${dia}">
-      <span class="num">${f.getDate()}</span>
-      ${evs.slice(0,max).map(d => `<div class="ev ${d.fecha_fin===dia?'fin':''}" style="background:${colorDe(d.id)}" data-ver="${d.id}" title="${esc((d.lineas||[]).join(', ') + ' — ' + d.titulo)}">${esc((d.lineas||[]).join(' · ') || '—')} ${esc(d.titulo)}</div>`).join('')}
-      ${evs.length>max ? `<div class="mas">+${evs.length-max} más</div>` : ''}
-    </div>`;
-  }
-  $('cal').innerHTML = html;
-}
-
-/* ===================== Listado / reclamos ===================== */
-function renderListado(){
-  const fl = normLinea($('f-linea').value.trim());
-  const ff = aISO($('f-fecha').value);
-  const ft = $('f-texto').value.trim().toLowerCase();
-  const fe = $('f-estado').value;
-  const hoy = hoyISO();
-  const lista = S.desvios.filter(d => {
-    if(fl && !(d.lineas||[]).some(l => normLinea(l) === fl)) return false;
-    if(ff && !fl && !activoEn(d, ff)) return false;   // con línea escrita se ven todos sus desvíos
-    if(ft && !(`${d.titulo} ${d.observaciones||''} ${(d.paradas_suspendidas||[]).join(' ')}`.toLowerCase().includes(ft))) return false;
-    if(fe && estadoDe(d, hoy) !== fe) return false;
-    return true;
-  });
-
-  if(ff && fl) lista.sort((a,b) => (activoEn(b, ff) ? 1 : 0) - (activoEn(a, ff) ? 1 : 0));   // primero los de esa fecha
-  const enFecha = (d) => ff && fl && activoEn(d, ff);
-  const r = $('resultado-reclamo');
-  if(ff && fl){
-    const n = lista.filter(enFecha).length, otros = lista.length - n;
-    r.innerHTML = n
-      ? `<div class="resultado-reclamo si"><b>Sí:</b> el ${fmt(ff)} la línea <b>${esc($('f-linea').value.trim())}</b> estaba desviando (${n} desvío${n>1?'s':''}, resaltado${n>1?'s':''} abajo).${otros ? ` <span class="muted peq">Abajo también ves ${otros} desvío${otros>1?'s':''} de otras fechas de esa línea.</span>` : ''}</div>`
-      : `<div class="resultado-reclamo no"><b>No</b> hay desvíos registrados para la línea <b>${esc($('f-linea').value.trim())}</b> el ${fmt(ff)}.${otros ? ` <span class="muted peq">Abajo ves los ${otros} desvío${otros>1?'s':''} de esa línea en otras fechas.</span>` : ''}</div>`;
-  } else if(ff){
-    r.innerHTML = `<div class="resultado-reclamo ${lista.length?'si':'no'}">${lista.length ? `El ${fmt(ff)} había <b>${lista.length}</b> desvío(s) activos.` : `No hay desvíos registrados el ${fmt(ff)}.`}</div>`;
-  } else r.innerHTML = '';
-
-  $('tabla').innerHTML = lista.map(d => `
-    <tr class="fila ${enFecha(d) ? 'en-fecha' : ''}" data-ver="${d.id}">
-      <td>${chips(d.lineas)}</td>
-      <td><b>${esc(d.titulo)}</b>${d.pdf_path ? ' <span class="muted peq">· PDF</span>' : ''}</td>
-      <td>${fmt(d.fecha_inicio)}</td>
-      <td>${d.fecha_fin ? fmt(d.fecha_fin) : '<span class="muted">sin fecha</span>'}</td>
-      <td class="col-movil-ocultar peq">${esc((d.paradas_suspendidas||[]).join(', ')) || '<span class="muted">—</span>'}</td>
-      <td>${badge(estadoDe(d, hoy))}</td>
-    </tr>`).join('') || `<tr><td colspan="6" class="muted" style="padding:18px;text-align:center">No hay desvíos que coincidan.</td></tr>`;
-  $('conteo').textContent = `${lista.length} de ${S.desvios.length} desvíos`;
-}
-
-/* ===================== Detalle ===================== */
-function verDetalle(id){
-  const d = S.desvios.find(x => x.id === id); if(!d) return;
-  const url = urlPDF(d);
-  $('d-titulo').textContent = d.titulo;
-  $('d-dl').innerHTML = `
-    <dt>Estado</dt><dd>${badge(estadoDe(d))}</dd>
-    <dt>Líneas</dt><dd>${chips(d.lineas) || '—'}</dd>
-    <dt>Vigencia</dt><dd>Del ${fmt(d.fecha_inicio)} al ${d.fecha_fin ? fmt(d.fecha_fin) : 'nuevo aviso'}</dd>
-    <dt>Paradas suspendidas</dt><dd>${esc((d.paradas_suspendidas||[]).join(', ')) || '—'}</dd>
-    <dt>Paradas levantadas</dt><dd>${d.paradas_levantadas ? `Sí — ${esc(d.levantadas_por||'')} ${d.levantadas_en ? new Date(d.levantadas_en).toLocaleString('es-UY') : ''}` : 'No'}</dd>
-    <dt>Observaciones</dt><dd style="white-space:pre-wrap">${esc(d.observaciones) || '—'}</dd>
-    <dt>Comunicado</dt><dd>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(d.pdf_nombre || 'Ver PDF')}</a>` : '—'}</dd>
-    <dt>Cargado por</dt><dd class="peq muted">${esc(d.cargado_por || '—')} · ${new Date(d.creado).toLocaleString('es-UY')}</dd>`;
-  let pie = '';
-  if(S.user){
-    if((d.paradas_suspendidas||[]).length && !d.paradas_levantadas && d.fecha_fin && d.fecha_fin <= hoyISO())
-      pie += `<button class="btn-gold" data-levantar="${d.id}">Marcar paradas levantadas</button>`;
-    pie += `<button class="btn-sec" data-editar="${d.id}">Editar / prorrogar</button>`;
-    pie += `<button class="btn-peligro" data-borrar="${d.id}">Eliminar</button>`;
-  }
-  pie += `<button class="btn" data-cerrar>Cerrar</button>`;
-  $('d-pie').innerHTML = pie;
-  abrir('m-detalle');
-  mostrarMapaDetalle(d);
-}
-
-async function levantarParadas(id){
-  if(!S.user) return abrir('m-login');
-  const { error } = await sb.from(CONFIG.TABLA)
-    .update({ paradas_levantadas:true, levantadas_por:S.user.email, levantadas_en:new Date().toISOString() })
-    .eq('id', id);
-  if(error) return toast('Error: ' + error.message, 5000);
-  cerrarTodo(); toast('Paradas marcadas como levantadas'); cargar();
-}
-
-async function borrar(id){
-  const d = S.desvios.find(x => x.id === id); if(!d) return;
-  if(!confirm(`¿Eliminar el desvío "${d.titulo}"? No se puede deshacer.`)) return;
-  if(d.pdf_path) await sb.storage.from(CONFIG.BUCKET).remove([d.pdf_path]);
-  const { error } = await sb.from(CONFIG.TABLA).delete().eq('id', id);
-  if(error) return toast('Error: ' + error.message, 5000);
-  cerrarTodo(); toast('Desvío eliminado'); cargar();
-}
-
-/* ===================== Formulario ===================== */
-function limpiarForm(){
-  S.editando = null; S.archivo = null; S.geoPrevio = null;
-  if(window.CAPA_FORM) CAPA_FORM.clearLayers();
-  if($('c-mapa-estado')) $('c-mapa-estado').textContent = 'Aparece solo al subir el comunicado: calle cortada en rojo y paradas suspendidas.';
-  ['c-titulo','c-lineas','c-inicio','c-fin','c-paradas','c-obs'].forEach(i => $(i).value = '');
-  $('c-sinfin').checked = false; $('c-fin').disabled = false;
-  $('archivo').value = '';
-  $('form-titulo').textContent = 'Nuevo desvío';
-  $('c-guardar').textContent = 'Guardar desvío';
-  $('drop-txt').innerHTML = `<b>Arrastrá el PDF del comunicado acá</b> o hacé clic para elegirlo.<br><span class="muted peq">Se leen solos las líneas, las fechas y las paradas suspendidas. Revisá los datos antes de guardar.</span>`;
-}
-
-function editar(id){
-  const d = S.desvios.find(x => x.id === id); if(!d) return;
-  cerrarTodo(); limpiarForm();
-  S.editando = d;
-  $('c-titulo').value = d.titulo;
-  $('c-lineas').value = (d.lineas||[]).join(', ');
-  $('c-inicio').value = aTexto(d.fecha_inicio);
-  $('c-fin').value = aTexto(d.fecha_fin);
-  $('c-sinfin').checked = !d.fecha_fin; $('c-fin').disabled = !d.fecha_fin;
-  $('c-paradas').value = (d.paradas_suspendidas||[]).join(', ');
-  $('c-obs').value = d.observaciones || '';
-  $('form-titulo').textContent = 'Editar desvío';
-  $('c-guardar').textContent = 'Guardar cambios';
-  $('drop-txt').innerHTML = d.pdf_path
-    ? `<b>Comunicado actual:</b> ${esc(d.pdf_nombre||'PDF')}<br><span class="muted peq">Si llegó un comunicado nuevo (por ejemplo una prórroga), arrastralo acá para reemplazarlo.</span>`
-    : `<b>Arrastrá el PDF del comunicado acá</b> o hacé clic para elegirlo.`;
-  irA('cargar');
-  previsualizarMapa();
-}
-
-async function procesarArchivo(file){
-  if(!file) return;
-  if(file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return toast('El archivo tiene que ser PDF');
-  S.archivo = file;
-  $('drop-txt').innerHTML = `<b>${esc(file.name)}</b><br><span class="muted peq">Leyendo el comunicado…</span>`;
-  try{
-    const { texto, paginas } = await textoDePDF(file);
-    const r = analizarComunicado(texto, new Date().getFullYear(), camposDeTabla(paginas));
-    const completar = (id, v) => { if(v && (!$(id).value || !S.editando)) $(id).value = v; };
-    completar('c-titulo', r.titulo || file.name.replace(/\.pdf$/i,''));
-    if(r.lineas.length) completar('c-lineas', r.lineas.join(', '));
-    completar('c-inicio', aTexto(r.inicio));
-    if(r.sinFin){ $('c-sinfin').checked = true; $('c-fin').value=''; $('c-fin').disabled = true; }
-    else if(r.fin){ $('c-fin').value = aTexto(r.fin); $('c-sinfin').checked=false; $('c-fin').disabled=false; }
-    if(r.paradas.length) completar('c-paradas', r.paradas.join(', '));
-    if(r.detalleParadas && !$('c-obs').value) $('c-obs').value = r.detalleParadas;
-    previsualizarMapa();
-    const faltan = [];
-    if(!r.lineas.length) faltan.push('líneas');
-    if(!r.inicio) faltan.push('fecha de inicio');
-    if(!r.fin && !r.sinFin) faltan.push('fecha de fin');
-    if(!r.paradas.length) faltan.push('paradas');
-    $('drop-txt').innerHTML = `<b>${esc(file.name)}</b><br><span class="peq" style="color:${faltan.length?'var(--ambar)':'var(--verde)'}">${
-      faltan.length ? 'No se encontró: ' + faltan.join(', ') + '. Completalo a mano.' : 'Datos leídos. Revisalos antes de guardar.'}</span>`;
-  }catch(e){
-    console.error(e);
-    $('drop-txt').innerHTML = `<b>${esc(file.name)}</b><br><span class="peq" style="color:var(--ambar)">No se pudo leer el texto del PDF (¿es escaneado?). Completá los datos a mano; el archivo se guarda igual.</span>`;
-  }
-}
-
-function nombreSeguro(n){
-  return n.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w.\-]+/g,'_').slice(-80);
-}
-
-async function guardar(){
-  if(!S.user) return abrir('m-login');
-  const datos = {
-    titulo: $('c-titulo').value.trim(),
-    lineas: listaDeTexto($('c-lineas').value),
-    fecha_inicio: aISO($('c-inicio').value) || null,
-    fecha_fin: $('c-sinfin').checked ? null : (aISO($('c-fin').value) || null),
-    paradas_suspendidas: listaDeTexto($('c-paradas').value),
-    observaciones: $('c-obs').value.trim() || null,
-    geo: (S.geoPrevio && S.geoPrevio.clave === claveMapaForm()) ? S.geoPrevio.geo : null   // lo ubicado en la vista previa
-  };
-  if(!datos.titulo) return toast('Falta el título');
-  if(!datos.lineas.length) return toast('Falta al menos una línea');
-  if(!datos.fecha_inicio) return toast($('c-inicio').value ? 'La fecha de inicio no es válida (usá dd/mm/aaaa)' : 'Falta la fecha de inicio');
-  if(!$('c-sinfin').checked && $('c-fin').value && !datos.fecha_fin) return toast('La fecha de fin no es válida (usá dd/mm/aaaa)');
-  if(!datos.fecha_fin && !$('c-sinfin').checked) return toast('Falta la fecha de fin (o marcá "sin fecha de fin")');
-  if(datos.fecha_fin && datos.fecha_fin < datos.fecha_inicio) return toast('La fecha de fin es anterior a la de inicio');
-
-  // Control de duplicados: mismo PDF, o mismas fechas con alguna línea en común
-  if(!S.editando){
-    const lin = datos.lineas.map(normLinea);
-    const parecido = S.desvios.find(d =>
-      (S.archivo && d.pdf_nombre && d.pdf_nombre === S.archivo.name) ||
-      (d.fecha_inicio === datos.fecha_inicio && (d.fecha_fin || null) === datos.fecha_fin &&
-       (d.lineas||[]).some(l => lin.includes(normLinea(l)))));
-    if(parecido && !confirm(
-      `Ya hay un desvío cargado que parece el mismo:\n\n` +
-      `• ${parecido.titulo}\n• Líneas ${(parecido.lineas||[]).join(', ')}\n` +
-      `• Del ${fmt(parecido.fecha_inicio)} al ${parecido.fecha_fin ? fmt(parecido.fecha_fin) : 'nuevo aviso'}\n` +
-      `• Cargado por ${parecido.cargado_por || '—'}\n\n` +
-      `¿Querés guardarlo igual?\n(Aceptar = guardar de nuevo · Cancelar = no guardar)`)) {
-      return toast('No se guardó: ya estaba cargado');
-    }
-  }
-  $('c-guardar').disabled = true; $('c-guardar').textContent = 'Guardando…';
-  try{
-    if(S.archivo){
-      const ruta = `${datos.fecha_inicio.slice(0,4)}/${Date.now()}_${nombreSeguro(S.archivo.name)}`;
-      const up = await sb.storage.from(CONFIG.BUCKET).upload(ruta, S.archivo, {contentType:'application/pdf'});
-      if(up.error) throw up.error;
-      if(S.editando?.pdf_path) await sb.storage.from(CONFIG.BUCKET).remove([S.editando.pdf_path]);
-      datos.pdf_path = ruta; datos.pdf_nombre = S.archivo.name;
-    }
-    let res;
-    if(S.editando) res = await sb.from(CONFIG.TABLA).update(datos).eq('id', S.editando.id);
-    else { datos.cargado_por = S.user.email; res = await sb.from(CONFIG.TABLA).insert(datos); }
-    if(res.error) throw res.error;
-    toast(S.editando ? 'Cambios guardados' : 'Desvío guardado. Se va a avisar cuando finalice.');
-    limpiarForm(); await cargar(); irA('listado');
-  }catch(e){
-    toast('Error al guardar: ' + (e.message || e), 6000);
-  }finally{
-    $('c-guardar').disabled = false;
-    $('c-guardar').textContent = S.editando ? 'Guardar cambios' : 'Guardar desvío';
-  }
-}
-
-/* ===================== Exportar .ics ===================== */
-function exportarICS(){
-  const escICS = (s) => String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
-  const plegar = (l) => { const out=[]; while(l.length>74){ out.push(l.slice(0,74)); l=' '+l.slice(74); } out.push(l); return out.join('\r\n'); };
-  const f = (s) => s.replace(/-/g,'');
-  const stamp = new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z');
-  const ev = [];
-  for(const d of S.desvios){
-    const finExcl = sumarDias(d.fecha_fin || d.fecha_inicio, 1);
-    const desc = [
-      'Líneas: ' + (d.lineas||[]).join(', '),
-      'Vigencia: ' + fmt(d.fecha_inicio) + ' al ' + (d.fecha_fin ? fmt(d.fecha_fin) : 'nuevo aviso'),
-      'Paradas suspendidas: ' + ((d.paradas_suspendidas||[]).join(', ') || '—'),
-      d.observaciones ? 'Observaciones: ' + d.observaciones : '',
-      urlPDF(d) ? 'Comunicado: ' + urlPDF(d) : ''
-    ].filter(Boolean).join('\n');
-    ev.push('BEGIN:VEVENT', `UID:${d.id}@registro-desvios-uptu`, `DTSTAMP:${stamp}`,
-      `DTSTART;VALUE=DATE:${f(d.fecha_inicio)}`, `DTEND;VALUE=DATE:${f(finExcl)}`,
-      plegar(`SUMMARY:${escICS('Desvío ' + (d.lineas||[]).join(', ') + ' – ' + d.titulo + (d.fecha_fin ? '' : ' (sin fecha de fin)'))}`),
-      plegar(`DESCRIPTION:${escICS(desc)}`), 'END:VEVENT');
-  }
-  const ics = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//UPTU IM//Registro de Desvios//ES','CALSCALE:GREGORIAN',
-    'X-WR-CALNAME:Desvíos STM – UPTU', ...ev, 'END:VCALENDAR'].join('\r\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([ics], {type:'text/calendar'}));
-  a.download = `desvios-stm-${hoyISO()}.ics`; a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
-}
-
-
-/* ===================== MAPA =====================
-   Ubica paradas y tramos con las capas públicas del geoserver de la IM
-   (cruces de calles y paradas STM), que funcionan desde la red de la IM. */
-const GEO_IM = 'https://montevideo.gub.uy/app/geoserver';
-const CENTRO_MVD = [-34.885, -56.165];
-let PREF_BASE = 'osm';
-try { PREF_BASE = localStorage.getItem('rd_base') || 'osm'; } catch(e) {}
-
-function crearMapa(div){
-  const mapa = L.map(div, { zoomControl:true, attributionControl:true }).setView(CENTRO_MVD, 13);
-  const osm  = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' });
-  const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, attribution:'Esri' });
-  const im   = L.layerGroup([
-    L.tileLayer.wms(GEO_IM + '/wms', { layers:'mapstore-base:cb_v_sig_vias', format:'image/png', transparent:true, maxZoom:20, attribution:'Intendencia de Montevideo' }),
-    L.tileLayer.wms(GEO_IM + '/wms', { layers:'mapstore-base:cb_v_sig_vias_etiquetas', format:'image/png', transparent:true, maxZoom:20 })
-  ]);
-  const bases = { 'OpenStreetMap': osm, 'Esri': esri, 'MonteviMap (IM)': im };
-  const inicial = PREF_BASE === 'im' ? im : PREF_BASE === 'esri' ? esri : osm;
-  inicial.addTo(mapa);
-  L.control.layers(bases, null, { position:'topright' }).addTo(mapa);
-  mapa.on('baselayerchange', e => {
-    PREF_BASE = e.layer === im ? 'im' : e.layer === esri ? 'esri' : 'osm';
-    try { localStorage.setItem('rd_base', PREF_BASE); } catch(err) {}
-  });
-  // Si la red bloquea OpenStreetMap/Esri (red de la IM), pasar solo a MonteviMap
-  if(inicial !== im){
-    let ok = 0, err = 0;
-    inicial.on('tileload', () => ok++);
-    inicial.on('tileerror', () => {
-      err++;
-      if(err >= 3 && ok === 0 && mapa.hasLayer(inicial)){
-        mapa.removeLayer(inicial); im.addTo(mapa);
-        PREF_BASE = 'im'; try { localStorage.setItem('rd_base','im'); } catch(e) {}
-        toast('Este mapa está bloqueado en la red; se usa el de MonteviMap (IM)');
-      }
-    });
-  }
-  return mapa;
-}
-
-// "Av. Gral. San Martín" → '%MART_N%' (patrón para ILIKE, tolera tildes y abreviaturas)
-const PALABRAS_VACIAS = /^(AV|AVDA|AVENIDA|BV|BVAR|BLVR|BR|BULEVAR|DR|DRA|DOCTOR|DOCTORA|GRAL|GENERAL|CNO|CAMINO|PSJE|PJE|PASAJE|ING|INGENIERO|PROF|PROFESOR|CNEL|CORONEL|TTE|TENIENTE|PTE|PRESIDENTE|MCAL|MARISCAL|STA|STO|SANTA|SANTO|DE|DEL|LA|LAS|LOS|EL|Y|E|ESQ|ESQUINA|CALLE|RBLA|RAMBLA|PZA|PLAZA|MTRO|MAESTRO)$/;
-function patronCalle(nombre){
-  const toks = String(nombre||'').toUpperCase().replace(/SEPTIEMBRE/g,'SETIEMBRE')
-    .split(/[\s.,'"“”()\/]+/).filter(Boolean)
-    .filter(t => !PALABRAS_VACIAS.test(t))
-    .filter(t => t.length > 1 || /\d/.test(t))
-    .map(t => t.replace(/[ÁÉÍÓÚÜÑ]/g,'_').replace(/[^A-Z0-9_]/g,''))
-    .filter(Boolean);
-  return toks.length ? '%' + toks.join('%') + '%' : null;
-}
-// Segundo intento: solo la última palabra con peso ("Avenida General José Garibaldi" → '%GARIBALDI%')
-function patronCorto(nombre){
-  const p = patronCalle(nombre); if(!p) return null;
-  const toks = p.split('%').filter(Boolean);
-  const ult = toks[toks.length-1];
-  return toks.length > 1 && ult.length >= 4 ? '%' + ult + '%' : null;
-}
-const sinTildes = (s) => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
-
-async function wfs(capa, cql, max=30){
-  const url = `${GEO_IM}/wfs?service=WFS&version=1.0.0&request=GetFeature&typeName=${capa}&outputFormat=application/json&srsName=EPSG:4326&maxFeatures=${max}&CQL_FILTER=${encodeURIComponent(cql)}`;
-  const r = await fetch(url);
-  if(!r.ok) throw new Error('geoserver ' + r.status);
-  return (await r.json()).features || [];
-}
-
-const CACHE_CRUCES = {};
-async function buscarCruce(a, b){
-  const pa = patronCalle(a), pb = patronCalle(b);
-  if(!pa || !pb) return [];
-  const clave = pa + '|' + pb;
-  if(CACHE_CRUCES[clave]) return CACHE_CRUCES[clave];
-  let feats = await wfs('mapstore-base:cb_v_sig_cruces_montevideo',
-    `nom_calle_ini ILIKE '${pa}' AND nom_calle_fin ILIKE '${pb}'`);
-  if(!feats.length){
-    const ca = patronCorto(a) || pa, cb = patronCorto(b) || pb;
-    if(ca !== pa || cb !== pb) feats = await wfs('mapstore-base:cb_v_sig_cruces_montevideo',
-      `nom_calle_ini ILIKE '${ca}' AND nom_calle_fin ILIKE '${cb}'`, 60);
-  }
-  const vistos = new Map();
-  for(const f of feats){
-    const [lng, lat] = f.geometry.coordinates;
-    const k = lat.toFixed(4) + ',' + lng.toFixed(4);
-    if(vistos.has(k)) continue;
-    // más puntaje si el nombre coincide exacto
-    const p = f.properties, A = sinTildes(a).replace(/^(AV|BV|BR|DR|GRAL)\.?\s+/,''), B = sinTildes(b).replace(/^(AV|BV|BR|DR|GRAL)\.?\s+/,'');
-    const puntaje = (sinTildes(p.nom_calle_ini).endsWith(A) ? 1 : 0) + (sinTildes(p.nom_calle_fin).endsWith(B) ? 1 : 0);
-    vistos.set(k, { ll:[lat, lng], puntaje, nombre: p.cruce });
-  }
-  const lista = [...vistos.values()].sort((x,y) => y.puntaje - x.puntaje);
-  CACHE_CRUCES[clave] = lista;
-  return lista;
-}
-
-async function buscarParadaPorCodigo(cod){
-  const feats = await wfs('mapstore-tematicas:vyt_v_uptu_ubic_paradas_con_horarios', `cod_ubic_parada = ${parseInt(cod,10)}`, 3);
-  return feats.map(f => ({ ll:[f.geometry.coordinates[1], f.geometry.coordinates[0]], puntaje:2, nombre: `Parada ${cod} – ${f.properties.desc_ubic_parada}` }));
-}
-
-// Interpreta un texto de parada: número, "X esq. Y", "X y Y", "X entre A y B"
-async function candidatosParada(texto){
-  const t = String(texto).trim();
-  const cod = t.match(/^(?:parada\s*)?(?:n[º°o]\.?\s*)?(\d{3,5})\b/i);
-  if(cod){
-    try { const r = await buscarParadaPorCodigo(cod[1]); if(r.length) return { tipo:'punto', opciones:[r] }; } catch(e) {}
-  }
-  const limpio = t.replace(/^\d{3,5}\s*[-–]?\s*/, '');
-  const entre = limpio.match(/^(.+?)\s+entre\s+(.+?)\s+(?:y|e|-|\/\/)\s+(.+)$/i);
-  if(entre){
-    const [x, y] = await Promise.all([buscarCruce(entre[1], entre[2]), buscarCruce(entre[1], entre[3])]);
-    if(x.length && y.length) return { tipo:'tramo', opciones:[x, y], calle: entre[1] };
-  }
-  const esq = limpio.match(/^(.+?)\s+(?:esq(?:uina)?\.?|esquina\s+con)\s+(.+)$/i);
-  if(esq){
-    const r = await buscarCruce(esq[1], esq[2]);
-    if(r.length) return { tipo:'punto', opciones:[r] };
-  }
-  // "CANELONES y CARLOS QUIJANO" (puede haber "y" dentro de un nombre: probar cada una)
-  const ys = [...limpio.matchAll(/\s+y\s+/gi)];
-  for(const m of ys){
-    const r = await buscarCruce(limpio.slice(0, m.index), limpio.slice(m.index + m[0].length));
-    if(r.length) return { tipo:'punto', opciones:[r] };
-  }
-  return null;
-}
-
-const dist2 = (a, b) => (a[0]-b[0])**2 + (a[1]-b[1])**2;
-
-
-/* ---- Ejes de calles (capa cb_v_sig_vias): cruces que faltan y trazado real ---- */
-const metros = (a, b) => Math.hypot((a[0]-b[0]) * 110540, (a[1]-b[1]) * 111320 * Math.cos(a[0] * Math.PI/180));
-const CACHE_EJES = {};
-async function ejesCalle(nombre, centro, radio){       // radio en grados (~0,01 = 1,1 km)
-  const p = patronCorto(nombre) || patronCalle(nombre); if(!p) return [];   // dentro de una zona chica alcanza con la palabra principal
-  const bb = [centro[1]-radio*1.2, centro[0]-radio, centro[1]+radio*1.2, centro[0]+radio].map(x => x.toFixed(5));
-  const clave = p + '|' + bb.join(',');
-  if(CACHE_EJES[clave]) return CACHE_EJES[clave];
-  const feats = await wfs('mapstore-base:cb_v_sig_vias', `nom_calle ILIKE '${p}' AND BBOX(the_geom,${bb.join(',')},'EPSG:4326')`, 500);
-  const lineas = [];
-  for(const f of feats){
-    const g = f.geometry; if(!g) continue;
-    const partes = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
-    for(const l of partes) lineas.push(l.map(c => [c[1], c[0]]));
-  }
-  return CACHE_EJES[clave] = lineas;
-}
-function puntoMasCercanoEnSegmento(p, a, b){
-  const k = Math.cos(p[0] * Math.PI/180);
-  const ax = a[1]*k, ay = a[0], bx = b[1]*k, by = b[0], px = p[1]*k, py = p[0];
-  const dx = bx-ax, dy = by-ay, L = dx*dx + dy*dy;
-  const t = L ? Math.max(0, Math.min(1, ((px-ax)*dx + (py-ay)*dy) / L)) : 0;
-  return [ay + t*dy, (ax + t*dx) / k];
-}
-// Cruce calculado entre dos calles: donde se tocan o donde quedan más cerca (hasta maxM metros)
-async function cruceCalculado(a, b, centro, maxM=120){
-  const [la, lb] = await Promise.all([ejesCalle(a, centro, 0.02), ejesCalle(b, centro, 0.02)]);
-  let mejor = null;
-  for(const l1 of la) for(let i=0;i<l1.length-1;i++) for(const l2 of lb) for(let j=0;j<l2.length-1;j++){
-    for(const [p, s1, s2] of [[l1[i], l2[j], l2[j+1]], [l1[i+1], l2[j], l2[j+1]], [l2[j], l1[i], l1[i+1]], [l2[j+1], l1[i], l1[i+1]]]){
-      const q = puntoMasCercanoEnSegmento(p, s1, s2), d = metros(p, q);
-      if(!mejor || d < mejor.d) mejor = { d, ll:[(p[0]+q[0])/2, (p[1]+q[1])/2] };
-    }
-  }
-  return mejor && mejor.d <= maxM ? [{ ll: mejor.ll, puntaje:0, aprox:true }] : [];
-}
-async function buscarCruceCompleto(a, b, centro){
-  const r = await buscarCruce(a, b);
-  if(r.length || !centro) return r;
-  try { return await cruceCalculado(a, b, centro); } catch(e) { return []; }
-}
-// Camino siguiendo el eje de la calle entre dos puntos (si no se puede, línea recta)
-async function trazarPorCalle(calle, A, B){
-  const recta = metros(A, B);
-  if(recta < 25) return [A, B];
-  try{
-    const centro = [(A[0]+B[0])/2, (A[1]+B[1])/2];
-    const radio = Math.min(0.03, Math.max(0.004, Math.abs(A[0]-B[0]) + Math.abs(A[1]-B[1])));
-    const lineas = await ejesCalle(calle, centro, radio);
-    if(!lineas.length) return [A, B];
-    const key = (p) => p[0].toFixed(6) + ',' + p[1].toFixed(6);
-    const nodos = new Map(), ady = new Map();
-    const nodo = (p) => { const k = key(p); if(!nodos.has(k)){ nodos.set(k, p); ady.set(k, []); } return k; };
-    for(const l of lineas) for(let i=0;i<l.length-1;i++){
-      const u = nodo(l[i]), v = nodo(l[i+1]), w = metros(l[i], l[i+1]);
-      ady.get(u).push([v, w]); ady.get(v).push([u, w]);
-    }
-    const masCercano = (P) => { let best=null, bd=Infinity; for(const [k, p] of nodos){ const d = metros(P, p); if(d < bd){ bd = d; best = k; } } return [best, bd]; };
-    const [s, ds] = masCercano(A), [t, dt] = masCercano(B);
-    if(ds > 80 || dt > 80) return [A, B];
-    const dist = new Map([[s, 0]]), prev = new Map(), hechos = new Set();
-    while(true){
-      let u = null, du = Infinity;
-      for(const [k, d] of dist) if(!hechos.has(k) && d < du){ du = d; u = k; }
-      if(u === null || u === t) break;
-      hechos.add(u);
-      for(const [v, w] of ady.get(u)){ if(du + w < (dist.get(v) ?? Infinity)){ dist.set(v, du + w); prev.set(v, u); } }
-    }
-    if(!dist.has(t) || dist.get(t) > recta * 3 + 200) return [A, B];
-    const camino = []; for(let k = t; k; k = prev.get(k)){ camino.unshift(nodos.get(k)); if(k === s) break; }
-    return [A, ...camino, B].filter((p, i, arr) => i === 0 || metros(p, arr[i-1]) > 1);
-  }catch(e){ return [A, B]; }
-}
-
-// Recorridos escritos como lista de calles: "Hacia Pocitos: Canelones, Ejido – Soriano … a su ruta"
-const ABREV = '(?:Av|Avda|Bv|Bvar|Br|Pta|Dr|Dra|Gral|Psje|Pje|Ing|Prof|Cno|Sta|Sto|Cnel|Tte|Mcal|Ctrio|Pte|Sr|Pbro|Arq|Esc|[A-ZÁÉÍÓÚÑ])';
-const RE_FIN_FRASE = new RegExp('(?<!\\b' + ABREV + ')\\.\\s+', 'g');
-function extraerRecorridos(obs){
-  const out = [];
-  for(const linea of String(obs || '').split(/\n+/)){
-    if(/^\s*(hora|horario|paradas?|provisorias?|observaci|v[ií]as?\s+principal|modificado|calle|entre|fecha|motivo)\b/i.test(linea)) continue;
-    if(/^\s*l[ií]neas?\s*:\s*[A-Z]{0,3}\d/i.test(linea)) continue;            // "Línea: D8, 103, CE1…" es la lista de líneas
-    const marcado = linea.replace(/\ba\s+(?:su|sus)\s+rutas?(?:\s+habitual(?:es)?)?\.?/gi, '§').replace(/\ba\s+ruta\.?/gi, '§');
-    for(const frase of marcado.split('§').flatMap(f => f.split(RE_FIN_FRASE))){
-      const i = frase.lastIndexOf(':');
-      const cab = i >= 0 ? frase.slice(0, i) : '';
-      let lista = (i >= 0 ? frase.slice(i+1) : frase).replace(/\([^)]*\)/g, ' ').replace(/[*"“”]/g, ' ');
-      const calles = lista.split(/\s+[–-]\s*|\s*[–-]\s+|\s*,\s*/)
-        .map(c => c.split('/')[0].replace(/\.\s*$/, '').replace(/^\s*(y|e)\s+/i, '').replace(/\s+/g, ' ').trim())
-        .filter(c => c.length > 2 && /[a-záéíóúñ]/i.test(c) && !/\b(entre|esq|esquina|giro|corte|desv)/i.test(c))
-        .filter(c => !/^[A-Z]{1,3}\d{1,3}[A-Z]?$/i.test(c.replace(/\s+/g, '')));   // CE1, D10… son líneas, no calles
-      if(calles.length < 2) continue;
-      const etiqueta = cab.slice(cab.lastIndexOf(':') + 1).trim();
-      out.push({ etiqueta, calles: calles.slice(0, 14) });
-    }
-  }
-  return out.slice(0, 8);
-}
-async function geocodificarRecorrido(r, ref, principal){
-  let calles = r.calles.filter((c, i) => i === 0 || sinTildes(c) !== sinTildes(r.calles[i-1]));   // giro en U: misma calle dos veces
-  // El desvío sale de la calle cortada: si el recorrido no la nombra, se agrega al principio (solo si se cruzan)
-  if(principal && patronCalle(principal) !== patronCalle(calles[0])){
-    const c0 = await buscarCruceCompleto(principal, calles[0], ref).catch(() => []);
-    if(c0.length) calles = [principal, ...calles];
-  }
-  let cands = await Promise.all(calles.slice(0, -1).map((c, i) => buscarCruce(c, calles[i+1]).catch(() => [])));
-  // Referencia: la zona del desvío o, si no hay, la primera esquina encontrada del propio recorrido
-  const ref2 = ref || (cands.find(c => c.length) || [])[0]?.ll || null;
-  const cruce = (a, b) => buscarCruceCompleto(a, b, ref2).catch(() => []);
-  cands = await Promise.all(cands.map((c, i) => c.length ? c : cruce(calles[i], calles[i+1])));
-  // "Minas Colonia": dos calles sin separador → probar a partirlas
-  for(let i = cands.length-1; i >= 0; i--){
-    if(cands[i].length) continue;
-    const pal = calles[i+1].split(' ');
-    for(let k = 1; k < pal.length; k++){
-      const izq = pal.slice(0, k).join(' '), der = pal.slice(k).join(' ');
-      const [c1, c2] = await Promise.all([cruce(calles[i], izq), cruce(izq, der)]);
-      if(c1.length && c2.length){ calles.splice(i+1, 1, izq, der); cands.splice(i, 1, c1, c2); break; }
-    }
-  }
-  const faltan = cands.map((c, i) => c.length ? null : `${calles[i]} y ${calles[i+1]}`).filter(Boolean);
-  // Elegir cada esquina cerca de la anterior y unir siguiendo la calle común
-  const tramos = []; let actual = []; let prev = ref2, prevIdx = null;
-  const cerrar = () => { if(actual.length >= 2) tramos.push(actual); actual = []; prevIdx = null; };
-  for(let i = 0; i < cands.length; i++){
-    const c = cands[i]; if(!c.length) continue;
-    const ok = c.reduce((best, x) => (!prev || dist2(x.ll, prev) < dist2(best.ll, prev)) ? x : best);
-    if(prev && dist2(ok.ll, prev) > (actual.length ? 0.015 : 0.03)**2){   // >1,5 km del punto anterior
-      cerrar();
-      if(dist2(ok.ll, ref2 || ok.ll) > 0.03**2) continue;                   // otro lugar de la ciudad con el mismo nombre
-    }
-    if(actual.length && prevIdx === i-1){
-      const via = await trazarPorCalle(calles[i], actual[actual.length-1], ok.ll);   // calle común a las dos esquinas
-      for(const p of via.slice(1)) if(metros(p, actual[actual.length-1]) > 1) actual.push(p);
-    } else actual.push(ok.ll);
-    prev = ok.ll; prevIdx = i;
-  }
-  cerrar();
-  return { texto: r.etiqueta || 'Recorrido', calles, tramos, faltan };
-}
-
-
-// Ubica todo lo de un desvío. Devuelve { zona, paradas:[{texto,tipo,coords}], sinUbicar:[] }
-async function geocodificarDesvio(d){
-  const items = [];   // { texto, tipo, opciones:[[cands],[cands]?], esZona }
-  // Tramos cortados: del título "Calle (A // B)" y de textos "X desde A hasta B" / "Vías principales: X entre A y B"
-  const tramos = [];
-  const t = d.titulo.match(/^(.+?)\s*\((.+?)\)/);
-  if(t){
-    const partes = t[2].split(/\s*(?:\/\/|\s-\s|–|\s+y\s+)\s*/).filter(Boolean);
-    if(partes.length === 2) tramos.push([t[1], partes[0], partes[1]]);
-  }
-  for(let seg of String(d.observaciones || '').split(/[;\n]+/)){
-    seg = seg.trim();
-    const conEtiqueta = /^(v[ií]as?\s+principal(es)?|calles?\s+principal(es)?|cortes?|tramos?\s+cortados?)\s*:/i.test(seg);
-    seg = seg.replace(/^[^:]{0,30}:\s*/, '').replace(/^[-–•]\s*/, '').replace(/\s*\(.*$/, '').replace(/\.\s*$/, '').trim();
-    if(/\b(hs|horas?|horario)\b/i.test(seg)) continue;
-    let m = seg.match(/^(.{3,60}?)\s+desde\s+(.{2,60}?)\s+hasta\s+(.{2,60})$/i);
-    if(!m && conEtiqueta) m = seg.match(/^(.{3,60}?)\s+entre\s+(.{2,60}?)\s+(?:y|e)\s+(.{2,60})$/i);
-    if(m) tramos.push([m[1], m[2], m[3]]);
-  }
-  for(const [calle, a, b] of tramos.slice(0, 6)){
-    try {
-      const [x, y] = await Promise.all([buscarCruce(calle, a), buscarCruce(calle, b)]);
-      if(x.length && y.length) items.push({ texto: `${calle.trim()} entre ${a.trim()} y ${b.trim()}`, tipo:'tramo', opciones:[x, y], esZona:true, calle });
-    } catch(e) {}
-  }
-  const sinUbicar = [];
-  for(const p of (d.paradas_suspendidas || [])){
-    try {
-      const c = await candidatosParada(p);
-      if(c) items.push({ texto:p, ...c }); else sinUbicar.push(p);
-    } catch(e) { sinUbicar.push(p); }
-  }
-  // Si un nombre aparece en varios lugares de la ciudad, elegir el más cercano al resto del desvío
-  const fijos = items.flatMap(it => it.opciones.filter(o => o.length === 1).map(o => o[0].ll));
-  let ref = fijos.length ? [fijos.reduce((s,p)=>s+p[0],0)/fijos.length, fijos.reduce((s,p)=>s+p[1],0)/fijos.length] : null;
-  if(!ref && items.length){
-    const o = items[0].opciones[0]; ref = o[0].ll;
-  }
-  const res = { v:6, zonas:[], paradas:[], recorridos:[], sinUbicar, esquinasFaltantes:[] };
-  for(const it of items){
-    let coords = it.opciones.map(o => (o.length === 1 || !ref) ? o[0].ll : o.reduce((best, c) => dist2(c.ll, ref) < dist2(best.ll, ref) ? c : best).ll);
-    if(it.tipo === 'tramo' && coords.length === 2 && it.calle) coords = await trazarPorCalle(it.calle, coords[0], coords[1]);
-    if(it.esZona) res.zonas.push({ texto: it.texto, coords });
-    else res.paradas.push({ texto: it.texto, tipo: it.tipo, coords });
-  }
-  // Recorridos alternativos (referencia: la zona del desvío)
-  const pts = [...res.zonas.flatMap(z => z.coords), ...res.paradas.flatMap(p => p.coords)];
-  const refR = pts.length ? [pts.reduce((s,p)=>s+p[0],0)/pts.length, pts.reduce((s,p)=>s+p[1],0)/pts.length] : null;
-  for(const r of extraerRecorridos(d.observaciones)){
-    try {
-      const g = await geocodificarRecorrido(r, refR, t ? t[1].trim() : null);
-      if(g.tramos.length) res.recorridos.push(g);
-      g.faltan.forEach(f => res.esquinasFaltantes.push(f));
-    } catch(e) {}
-  }
-  return res;
-}
-
-async function geoDe(d){
-  if(d.geo && d.geo.v === 6) return d.geo;
-  const g = await geocodificarDesvio(d);
-  d.geo = g;
-  // Guardar para la próxima (solo usuarios con permiso de edición)
-  if(S.user && (g.zonas.length || g.paradas.length || g.recorridos.length)) sb.from(CONFIG.TABLA).update({ geo: g }).eq('id', d.id).then(() => {});
-  return g;
-}
-
-function dibujarDesvio(capa, d, g, color, conPopup=true){
-  const pop = `<b>${esc(d.titulo)}</b><br>Líneas ${esc((d.lineas||[]).join(', '))}<br>` +
-              `Del ${fmt(d.fecha_inicio)} al ${d.fecha_fin ? fmt(d.fecha_fin) : 'nuevo aviso'}`;
-  const capas = [];
-  for(const r of (g.recorridos || [])){
-    for(const tr of r.tramos){
-      capas.push(L.polyline(tr, { color: color || '#2563eb', weight:4, opacity:.9, dashArray: color ? '10 6' : null })
-        .bindTooltip(esc(r.texto)).bindPopup(pop + `<br><b>Recorrido ${esc(r.texto)}:</b> ${esc(r.calles.join(' – '))}`));
-      capas.push(L.circleMarker(tr[tr.length-1], { radius:4, color: color || '#2563eb', weight:2, fillColor:'#fff', fillOpacity:1, interactive:false }));
-    }
-  }
-  for(const z of (g.zonas || [])){
-    capas.push(L.polyline(z.coords, { color:'#b91c1c', weight:7, opacity:.75 })
-      .bindPopup(pop + `<br><i>Tramo cortado: ${esc(z.texto)}</i>`).bindTooltip(esc(z.texto)));
-    if(color) capas.push(L.polyline(z.coords, { color, weight:2, opacity:1, dashArray:'4 4' }));
-  }
-  for(const p of g.paradas){
-    if(p.tipo === 'tramo'){
-      capas.push(L.polyline(p.coords, { color:'#f59e0b', weight:6, opacity:.85 })
-        .bindPopup(pop + `<br><b>Paradas suspendidas:</b> ${esc(p.texto)}`));
-    } else {
-      // Parada suspendida: siempre roja (en el mapa general, el borde lleva el color del desvío)
-      capas.push(L.circleMarker(p.coords[0], { radius:8, color: color || '#fff', weight: color ? 3 : 2, fillColor:'#b91c1c', fillOpacity:1 })
-        .bindTooltip(esc(p.texto)).bindPopup(pop + `<br><b>Parada suspendida:</b> ${esc(p.texto)}`));
-      capas.push(L.circleMarker(p.coords[0], { radius:3, stroke:false, fillColor:'#fff', fillOpacity:1, interactive:false }));
-    }
-  }
-  capas.forEach(c => c.addTo(capa));
-  return capas;
-}
-
-let MAPA_DET = null, CAPA_DET = null;
-async function mostrarMapaDetalle(d){
-  const est = $('d-mapa-estado');
-  if(!window.L){ $('d-mapa').style.display='none'; est.textContent=''; return; }
-  $('d-mapa').style.display = '';
-  if(!MAPA_DET){ MAPA_DET = crearMapa('d-mapa'); CAPA_DET = L.layerGroup().addTo(MAPA_DET); }
-  CAPA_DET.clearLayers();
-  setTimeout(() => MAPA_DET.invalidateSize(), 60);
-  MAPA_DET.setView(CENTRO_MVD, 13);
-  est.textContent = 'Ubicando en el mapa…';
-  try{
-    const g = await geoDe(d);
-    if($('d-titulo').textContent !== d.titulo) return;   // se abrió otro desvío mientras tanto
-    const capas = dibujarDesvio(CAPA_DET, d, g, null);
-    if(capas.length) MAPA_DET.fitBounds(L.featureGroup(capas).getBounds().pad(0.35), { maxZoom:17 });
-    est.textContent = !capas.length ? 'No se pudo ubicar este desvío en el mapa (no tiene calle o paradas reconocibles).'
-      : [g.sinUbicar.length ? `No se ubicó: ${g.sinUbicar.join(' · ')}` : '', textoFaltantes(g)].filter(Boolean).join(' · ');
-  }catch(e){
-    console.error(e); est.textContent = 'No se pudo consultar el mapa de la IM en este momento.';
-  }
-}
-
-const textoFaltantes = (g) => (g.esquinasFaltantes||[]).length
-  ? `Recorrido: estas calles no se cruzan, revisá si falta una calle en el medio o un separador: ${g.esquinasFaltantes.join(' · ')}` : '';
-// Vista previa en el formulario de carga
-var MAPA_FORM = null, CAPA_FORM = null; let FORM_TOKEN = 0;
-const claveMapaForm = () => $('c-titulo').value.trim() + '|' + listaDeTexto($('c-paradas').value).join('|') + '|' + $('c-obs').value.trim();
-async function previsualizarMapa(){
-  if(!window.L) return;
-  if(!MAPA_FORM){ MAPA_FORM = crearMapa('c-mapa'); CAPA_FORM = L.layerGroup().addTo(MAPA_FORM); window.CAPA_FORM = CAPA_FORM; }
-  setTimeout(() => MAPA_FORM.invalidateSize(), 60);
-  const clave = claveMapaForm();
-  const d = { id:'previa', titulo: $('c-titulo').value.trim(), lineas: listaDeTexto($('c-lineas').value),
-              fecha_inicio: aISO($('c-inicio').value) || hoyISO(), fecha_fin: aISO($('c-fin').value) || null,
-              paradas_suspendidas: listaDeTexto($('c-paradas').value), observaciones: $('c-obs').value };
-  CAPA_FORM.clearLayers();
-  if(!d.titulo && !d.paradas_suspendidas.length){ $('c-mapa-estado').textContent = 'Aparece solo al subir el comunicado: calle cortada en rojo y paradas suspendidas.'; return; }
-  const token = ++FORM_TOKEN;
-  $('c-mapa-estado').textContent = 'Ubicando en el mapa…';
-  try{
-    const g = await geocodificarDesvio(d);
-    if(token !== FORM_TOKEN) return;
-    S.geoPrevio = { clave, geo: g };
-    const capas = dibujarDesvio(CAPA_FORM, d, g, null);
-    if(capas.length) MAPA_FORM.fitBounds(L.featureGroup(capas).getBounds().pad(0.35), { maxZoom:17 });
-    $('c-mapa-estado').textContent = !capas.length
-      ? 'No se pudo ubicar en el mapa. Revisá que la calle del título y las paradas estén escritas como "Calle esq. Calle".'
-      : (g.sinUbicar.length || (g.esquinasFaltantes||[]).length)
-        ? 'Ubicado, con avisos. ' + [g.sinUbicar.length ? `No se encontró: ${g.sinUbicar.join(' · ')}` : '', textoFaltantes(g)].filter(Boolean).join(' · ')
-        : 'Ubicado. Si algo quedó mal, corregí el texto y se actualiza solo.';
-  }catch(e){
-    if(token === FORM_TOKEN) $('c-mapa-estado').textContent = 'No se pudo consultar el mapa de la IM en este momento (se puede guardar igual).';
-  }
-}
-
-let MAPA_GEN = null, CAPA_GEN = null, GEN_TOKEN = 0;
-async function mostrarMapaGeneral(){
-  if(!window.L) { $('m-estado').textContent = 'No se pudo cargar el mapa.'; return; }
-  if(!$('m-fecha').value) $('m-fecha').value = aTexto(hoyISO());
-  if(!MAPA_GEN){ MAPA_GEN = crearMapa('mapa-general'); CAPA_GEN = L.layerGroup().addTo(MAPA_GEN); }
-  setTimeout(() => MAPA_GEN.invalidateSize(), 60);
-  const dia = aISO($('m-fecha').value) || hoyISO();
-  const fl = normLinea($('m-linea').value.trim());
-  const lista = S.desvios.filter(d => activoEn(d, dia) && (!fl || (d.lineas||[]).some(l => normLinea(l) === fl)));
-  const token = ++GEN_TOKEN;
-  CAPA_GEN.clearLayers();
-  const todas = [];
-  let sinMapa = 0;
-  for(let i=0;i<lista.length;i++){
-    $('m-estado').textContent = `Ubicando ${i+1} de ${lista.length}…`;
-    try{
-      const g = await geoDe(lista[i]);
-      if(token !== GEN_TOKEN) return;
-      const capas = dibujarDesvio(CAPA_GEN, lista[i], g, colorDe(lista[i].id));
-      if(!capas.length) sinMapa++;
-      todas.push(...capas);
-    }catch(e){ sinMapa++; }
-  }
-  if(token !== GEN_TOKEN) return;
-  if(todas.length) MAPA_GEN.fitBounds(L.featureGroup(todas).getBounds().pad(0.15), { maxZoom:16 });
-  $('m-estado').textContent = !lista.length ? `No hay desvíos activos el ${fmt(dia)}.`
-    : `${lista.length} desvío${lista.length>1?'s':''} activo${lista.length>1?'s':''} el ${fmt(dia)}` + (sinMapa ? ` · ${sinMapa} sin ubicación en el mapa` : '');
-}
-
-/* ===================== Navegación, modales, login ===================== */
-function irA(tab){
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('activo', b.dataset.tab===tab));
-  ['calendario','listado','mapa','cargar'].forEach(t => $('tab-'+t).classList.toggle('oculto', t!==tab));
-  if(tab === 'mapa') mostrarMapaGeneral();
-  if(tab === 'cargar' && MAPA_FORM) setTimeout(() => MAPA_FORM.invalidateSize(), 60);
-}
-function abrir(id){ $(id).classList.add('abierto'); }
-function cerrarTodo(){ document.querySelectorAll('.modal-fondo').forEach(m=>m.classList.remove('abierto')); }
-
-function actualizarUsuario(){
-  $('usuario').textContent = S.user ? S.user.email : '';
-  $('btn-login').textContent = S.user ? 'Salir' : 'Ingresar';
-  $('aviso-login').classList.toggle('oculto', !!S.user);
-  $('form-wrap').style.opacity = S.user ? 1 : .55;
-  $('form-wrap').style.pointerEvents = S.user ? 'auto' : 'none';
-  renderAlertas();
-}
-
-async function entrar(){
-  $('l-error').textContent = '';
-  const { error } = await sb.auth.signInWithPassword({ email:$('l-email').value.trim(), password:$('l-pass').value });
-  if(error) { $('l-error').textContent = 'No se pudo ingresar: ' + error.message; return; }
-  cerrarTodo(); toast('Sesión iniciada');
-}
-
-document.addEventListener('click', (e) => {
-  const al = e.target.closest('[data-alerta],[data-levantar-todas]');
-  if(al){
-    if(al.dataset.levantarTodas) return levantarTodas(al.dataset.levantarTodas);
-    S.alertaAbierta = S.alertaAbierta === al.dataset.alerta ? null : al.dataset.alerta; return renderAlertas();
-  }
-  const t = e.target.closest('[data-ver],[data-levantar],[data-editar],[data-borrar],[data-cerrar],[data-dia]');
-  if(!t) { if(e.target.classList.contains('modal-fondo')) cerrarTodo(); return; }
-  if(t.dataset.levantar){ e.stopPropagation(); return levantarParadas(t.dataset.levantar); }
-  if(t.dataset.editar) return editar(t.dataset.editar);
-  if(t.dataset.borrar) return borrar(t.dataset.borrar);
-  if(t.hasAttribute('data-cerrar')) return cerrarTodo();
-  if(t.dataset.ver){ e.stopPropagation(); return verDetalle(t.dataset.ver); }
-  if(t.dataset.dia){ $('f-fecha').value = aTexto(t.dataset.dia); $('f-linea').value=''; $('f-texto').value=''; $('f-estado').value=''; renderListado(); irA('listado'); }
-});
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => irA(b.dataset.tab));
-$('mes-ant').onclick = () => { S.mes.setMonth(S.mes.getMonth()-1); renderCalendario(); };
-$('mes-sig').onclick = () => { S.mes.setMonth(S.mes.getMonth()+1); renderCalendario(); };
-$('mes-hoy').onclick = () => { S.mes = new Date(); S.mes.setDate(1); renderCalendario(); };
-['f-linea','f-fecha','f-texto','f-estado'].forEach(id => $(id).addEventListener('input', renderListado));
-$('f-limpiar').onclick = () => { ['f-linea','f-fecha','f-texto','f-estado'].forEach(id => $(id).value=''); renderListado(); };
-$('btn-ics').onclick = exportarICS;
-let _cMap; ['c-titulo','c-paradas','c-obs'].forEach(id => $(id).addEventListener('input', () => { clearTimeout(_cMap); _cMap = setTimeout(previsualizarMapa, 900); }));
-$('m-hoy').onclick = () => { $('m-fecha').value = aTexto(hoyISO()); mostrarMapaGeneral(); };
-$('m-fecha').addEventListener('input', () => { if(aISO($('m-fecha').value)) mostrarMapaGeneral(); });
-let _mLin; $('m-linea').addEventListener('input', () => { clearTimeout(_mLin); _mLin = setTimeout(mostrarMapaGeneral, 400); });
-$('btn-login').onclick = async () => { if(S.user){ await sb.auth.signOut(); toast('Sesión cerrada'); } else abrir('m-login'); };
-$('link-login').onclick = (e) => { e.preventDefault(); abrir('m-login'); };
-$('l-entrar').onclick = entrar;
-$('l-pass').addEventListener('keydown', e => { if(e.key==='Enter') entrar(); });
-$('c-sinfin').onchange = () => { $('c-fin').disabled = $('c-sinfin').checked; if($('c-sinfin').checked) $('c-fin').value=''; };
-$('c-guardar').onclick = guardar;
-$('c-cancelar').onclick = () => { limpiarForm(); irA('calendario'); };
-const drop = $('drop');
-drop.onclick = () => $('archivo').click();
-$('archivo').onchange = (e) => procesarArchivo(e.target.files[0]);
-drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('sobre'); });
-drop.addEventListener('dragleave', () => drop.classList.remove('sobre'));
-drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('sobre'); procesarArchivo(e.dataTransfer.files[0]); });
-document.addEventListener('keydown', e => { if(e.key==='Escape') cerrarTodo(); });
-document.querySelectorAll('input.fecha').forEach(inp => inp.addEventListener('input', (e) => {
-  if(e.inputType && e.inputType.startsWith('delete')) return;
-  let d = inp.value.replace(/\D/g,'').slice(0,8);
-  if(d.length > 4) d = d.slice(0,2)+'/'+d.slice(2,4)+'/'+d.slice(4);
-  else if(d.length > 2) d = d.slice(0,2)+'/'+d.slice(2);
-  inp.value = d;
-}));
-
-sb.auth.onAuthStateChange((_ev, session) => { S.user = session?.user || null; actualizarUsuario(); });
-(async () => {
-  const { data } = await sb.auth.getSession();
-  S.user = data.session?.user || null;
-  actualizarUsuario();
-  await cargar();
-})();
-</script>
+</div>
+
+<!-- elegir casillas antes de enviar -->
+<div class="modal" id="envio">
+  <div class="caja">
+    <h3 id="envioTitulo">Enviar comunicación</h3>
+    <p id="envioNota">Elegí a qué casillas:</p>
+    <div id="envioLista"></div>
+    <div class="acciones">
+      <button class="mini" id="envioTodas">Todas / ninguna</button>
+      <button class="mini" id="envioCancelar">Cancelar</button>
+      <button class="chip primario" id="envioConfirmar">Enviar</button>
+    </div>
+  </div>
+</div>
+
+<!-- configuración pendiente -->
+<div class="modal" id="config">
+  <div class="caja">
+    <h3>Falta configurar la conexión</h3>
+    <p>Abrí el archivo <code>app.js</code> y completá las dos primeras líneas con los datos de tu proyecto Supabase
+       (Settings → API): la <b>URL</b> y la clave <b>anon public</b>.<br><br>
+       La clave anon es segura de publicar: los permisos están en la base, no en este archivo.</p>
+  </div>
+</div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="vendor/jspdf.js"></script>
+<script src="vendor/logo.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

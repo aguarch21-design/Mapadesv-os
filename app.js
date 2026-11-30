@@ -566,14 +566,17 @@ function textoLineas(d, ls){
   return textoLineasCon(ls, (d.resumen && d.resumen.recorridos) || []);
 }
 
+function conPunto(x){ x = String(x || '').trim(); return /[.]$/.test(x) ? x : x + '.'; }
 // El recorrido puede venir con un trazado por sentido
 function textoRecorridoCon(t){
   if(!t) return '';
   if(t.A && t.B && t.A.texto && t.B.texto &&
      t.A.v && t.B.v && t.A.v.length > 1 && t.B.v.length > 1)
-    return 'Ida: ' + t.A.texto + '   Vuelta: ' + t.B.texto;
+    return conPunto((t.A.etiqueta || 'Ida') + ': ' + t.A.texto) + ' ' + conPunto((t.B.etiqueta || 'Vuelta') + ': ' + t.B.texto);
   const cual = (t.A && t.A.v && t.A.v.length > 1) ? t.A : t.B;
-  return (cual && cual.texto) || '';
+  if(!cual || !cual.texto) return '';
+  // un solo sentido: se aclara hacia dónde, si se sabe
+  return (cual.etiqueta && /^Hacia /.test(cual.etiqueta)) ? conPunto(cual.etiqueta + ': ' + cual.texto) : cual.texto;
 }
 
 function textoRecorrido(d){
@@ -1114,7 +1117,137 @@ function sentidosConTrazado(g){
   return out;
 }
 
-function nombreSentido(s){ return s === 'B' ? 'vuelta' : 'ida'; }
+// ---------- Destino de cada sentido ("Hacia Pocitos" en vez de "Ida") ----------
+// Cada variante trae una descripción "ORIGEN - DESTINO", pero el orden no es parejo
+// entre líneas. Se ubica cada nombre (Pocitos, Ciudad Vieja…) mirando dónde terminan
+// todas las variantes que lo mencionan, y el destino de una variante es el nombre que
+// queda junto a su última parada.
+let DEST_CENTROS = null, DEST_PARADAS = null;
+const DEST_ABREV = { MDEO:'MONTEVIDEO', MVDEO:'MONTEVIDEO', CTRIO:'CENTRO', INDEPEN:'INDEPENDENCIA', TER:'TERMINAL', TERM:'TERMINAL', BR:'BULEVAR', BV:'BULEVAR', CJO:'COMPLEJO', FRIG:'FRIGORÍFICO', PYA:'PLAYA', PTA:'PUNTA', PZA:'PLAZA', GTA:'GRUTA', STA:'SANTA', STO:'SANTO', CNO:'CAMINO', AV:'AVENIDA',
+  GRAL:'GENERAL', INSTR:'INSTRUCCIONES', TERM:'TERMINAL', HOSP:'HOSPITAL', PQUE:'PARQUE', PQ:'PARQUE' };
+function destNorm(s){
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+    .replace(/\([^)]*\)/g, ' ').replace(/\./g, ' ').split(/\s+/).filter(Boolean)
+    .map(function(w){ return DEST_ABREV[w] || w; }).join(' ')
+    .replace(/^C VIEJA$/, 'CIUDAD VIEJA').trim();
+}
+// "PTA. CARRETAS - C. VIEJA /POR COLONIA" → ["PTA. CARRETAS", "C. VIEJA"]
+function destPartes(desc){
+  const p = String(desc || '').split(/\s*-{1,3}\s*/).map(function(x){
+    return x.split('/')[0].replace(/\([^)]*\)/g, ' ').replace(/\s+POR\s+.*$/i, '').replace(/\s+/g, ' ').trim();
+  }).filter(function(x){ return x.length > 1; });
+  if(p.length >= 2) return [p[0], p[p.length-1]];
+  // suburbanas: "MDEO./PINAR (X AV.ITALIA)" → ["MDEO.", "PINAR"]
+  const q = String(desc || '').replace(/\([^)]*\)/g, ' ').split('/').map(function(x){
+    return x.replace(/\s+POR\s+.*$/i, '').replace(/\s+/g, ' ').trim(); }).filter(function(x){ return x.length > 1; });
+  return q.length >= 2 ? [q[0], q[q.length-1]] : null;
+}
+function destPunto(id){
+  if(!DEST_PARADAS){ DEST_PARADAS = new Map(); for(const p of (window.D_PARADAS || [])) DEST_PARADAS.set(p[0], [p[2], p[3]]); }
+  return DEST_PARADAS.get(id) || null;
+}
+function destDist(a, b){ const dx = (a[1]-b[1]) * 0.82, dy = a[0]-b[0]; return dx*dx + dy*dy; }
+function destCentros(){
+  if(DEST_CENTROS) return DEST_CENTROS;
+  // variantes con sus dos nombres y sus dos puntas
+  const vs = [], cuenta = new Map();
+  for(const v of (window.D_VARS || [])){
+    const partes = destPartes(v[3]); const ps = v[9] || [];
+    if(!partes || ps.length < 2) continue;
+    const a = destPunto(ps[0]), b = destPunto(ps[ps.length-1]);
+    if(!a || !b) continue;
+    const k1 = destNorm(partes[0]), k2 = destNorm(partes[1]);
+    if(!k1 || !k2 || k1 === k2) continue;
+    vs.push({ k1, k2, a, b });
+    cuenta.set(k1, (cuenta.get(k1) || 0) + 1); cuenta.set(k2, (cuenta.get(k2) || 0) + 1);
+  }
+  // De los nombres más frecuentes a los menos: cada nombre se ubica donde termina la mayor
+  // cantidad de sus variantes; si su pareja ya está ubicada, solo cuenta la punta opuesta a ella.
+  DEST_CENTROS = new Map();
+  const R = 0.012 * 0.012;   // ~1,2 km
+  const orden = [...cuenta.keys()].sort(function(x, y){ return cuenta.get(y) - cuenta.get(x); });
+  const porNombre = new Map();
+  for(const x of vs){ for(const k of [x.k1, x.k2]){ if(!porNombre.has(k)) porNombre.set(k, []); porNombre.get(k).push(x); } }
+  for(const k of orden){
+    let pts = [];
+    for(const x of porNombre.get(k)){
+      const pareja = DEST_CENTROS.get(x.k1 === k ? x.k2 : x.k1);
+      if(pareja) pts.push(destDist(x.a, pareja.punto) > destDist(x.b, pareja.punto) ? x.a : x.b);
+      else pts.push(x.a, x.b);
+    }
+    if(pts.length > 240) pts = pts.filter(function(_, i){ return i % Math.ceil(pts.length/240) === 0; });
+    let mejor = null, mejorN = -1, mejorSuma = Infinity;
+    for(const p of pts){
+      let n = 0, suma = 0;
+      for(const q of pts){ const d = destDist(p, q); if(d <= R){ n++; suma += d; } }
+      if(n > mejorN || (n === mejorN && suma < mejorSuma)){ mejorN = n; mejorSuma = suma; mejor = p; }
+    }
+    DEST_CENTROS.set(k, { punto: mejor, n: cuenta.get(k) });
+  }
+  return DEST_CENTROS;
+}
+function destLindo(s){
+  const chicas = ['de','del','la','las','los','y','e'];
+  const conTildes = String(s || '').toUpperCase().replace(/\([^)]*\)/g, ' ').replace(/\./g, ' ').split(/\s+/).filter(Boolean)
+    .map(function(w){ return DEST_ABREV[w] || w; }).join(' ').replace(/^C VIEJA$/, 'CIUDAD VIEJA');
+  return conTildes.toLowerCase().split(' ').map(function(w, i){
+    if(/^(uam|ute|ancap|antel|cutcsa)$/.test(w)) return w.toUpperCase();
+    return (i && chicas.indexOf(w) >= 0) ? w : w.charAt(0).toUpperCase() + w.slice(1);
+  }).join(' ');
+}
+// Destino (nombre lindo) de una variante, o null si no se puede saber
+function destinoVariante(v){
+  const partes = destPartes(v[3]); const ps = v[9] || [];
+  if(!partes || ps.length < 2) return null;
+  const ini = destPunto(ps[0]), fin = destPunto(ps[ps.length-1]);
+  if(!ini || !fin) return null;
+  const C = destCentros();
+  const c1 = C.get(destNorm(partes[0])), c2 = C.get(destNorm(partes[1]));
+  if(!c1 || !c2) return null;
+  const directo = destDist(fin, c1.punto) + destDist(ini, c2.punto);   // termina en el primer nombre
+  const cruzado = destDist(fin, c2.punto) + destDist(ini, c1.punto);   // termina en el segundo
+  return destLindo(directo <= cruzado ? partes[0] : partes[1]);
+}
+// índice (0 o 1) del nombre que es destino; para verificar
+function destinoIndice(v){
+  const partes = destPartes(v[3]); const ps = v[9] || [];
+  if(!partes || ps.length < 2) return -1;
+  const ini = destPunto(ps[0]), fin = destPunto(ps[ps.length-1]); const C = destCentros();
+  const c1 = C.get(destNorm(partes[0])), c2 = C.get(destNorm(partes[1]));
+  if(!ini || !fin || !c1 || !c2) return -1;
+  return (destDist(fin, c1.punto) + destDist(ini, c2.punto)) <= (destDist(fin, c2.punto) + destDist(ini, c1.punto)) ? 0 : 1;
+}
+// "Hacia Pocitos" / "Hacia Pocitos / Punta Carretas" para un sentido de un grupo de variantes
+function etiquetaSentido(vars, s){
+  const ds = [];
+  for(const v of (vars || [])) if((v[4] || 'A') === s){
+    let d = destinoVariante(v);
+    if(!d) for(const o of (window.D_VARS || [])){
+      if(o[0] === v[0] && (o[4] || 'A') === s && o !== v){ d = destinoVariante(o); if(d) break; }
+    }
+    if(d && ds.indexOf(d) < 0) ds.push(d);
+  }
+  if(!ds.length) return s === 'B' ? 'Vuelta' : 'Ida';
+  return 'Hacia ' + ds.slice(0, 3).join(' / ');
+}
+
+// Rótulo de un sentido del grupo: "Hacia Pocitos" (o "Ida"/"Vuelta" si no hay datos)
+function rotuloSentido(g, s){
+  g = g || gAct();
+  return etiquetaSentido(g ? g.vars : [], s);
+}
+// sentidos que tienen variantes elegidas en el grupo (los que de verdad pasan por el corte)
+function sentidosConLineas(g){
+  g = g || gAct();
+  const out = [];
+  if(g) for(const s of ['A','B']) if(g.vars.some(function(v){ return (v[4] || 'A') === s; })) out.push(s);
+  return out;
+}
+
+function nombreSentido(s){
+  const r = rotuloSentido(null, s);
+  return /^Hacia /.test(r) ? 'h' + r.slice(1) : (s === 'B' ? 'vuelta' : 'ida');
+}
 
 // el sentido que se está dibujando ahora, del grupo activo
 function trazActual(){
@@ -1502,7 +1635,10 @@ function pintarDibujando(){
   const cont = $('dibujandoSel');
   const g = gAct();
   if(!cont || !g) return;
-  const dos = (g.sentidoFiltro === 'ambos');
+  const conLineas = sentidosConLineas(g);
+  const dos = (g.sentidoFiltro === 'ambos') && conLineas.length !== 1;
+  // si por el corte pasa un solo sentido, se traza ese y no se ofrece el otro
+  if(g.sentidoFiltro === 'ambos' && conLineas.length === 1) g.dibujando = conLineas[0];
   cont.style.display = dos ? 'flex' : 'none';
   cont.innerHTML = '';
   if(dos){
@@ -1510,7 +1646,7 @@ function pintarDibujando(){
       const b = document.createElement('button');
       b.className = 'chip';
       const n = g.traz[s].v.length;
-      b.textContent = (s === 'A' ? 'Ida' : 'Vuelta') + (n ? ' (' + n + ')' : '');
+      b.textContent = rotuloSentido(g, s) + (n ? ' (' + n + ')' : '');
       b.setAttribute('aria-pressed', String(g.dibujando === s));
       b.onclick = (function(x){ return function(){ cambiarDibujando(x); }; })(s);
       cont.appendChild(b);
@@ -1529,7 +1665,8 @@ function pintarDibujando(){
   if(ay) ay.textContent = dos
     ? 'Estás trazando el recorrido de ' + nombreSentido(g.dibujando) +
       '. Cambiá de sentido para trazar el otro: con calles de sentido único no coinciden.'
-    : '';
+    : (conLineas.length === 1 && g.sentidoFiltro === 'ambos'
+        ? 'Por el corte pasa un solo sentido: ' + rotuloSentido(g, conLineas[0]) + '.' : '');
 }
 
 function cambiarDibujando(s){
@@ -1564,7 +1701,8 @@ function pintarSentido(){
   const g = gAct();
   if(!cont || !g) return;
   cont.innerHTML = '';
-  const ops = [['ambos','Ambos sentidos'], ['A','Solo ida'], ['B','Solo vuelta']];
+  const solo = function(x){ const r = rotuloSentido(g, x); return /^Hacia /.test(r) ? 'Solo h' + r.slice(1) : (x === 'A' ? 'Solo ida' : 'Solo vuelta'); };
+  const ops = [['ambos','Ambos sentidos'], ['A', solo('A')], ['B', solo('B')]];
   for(const o of ops){
     const b = document.createElement('button');
     b.className = 'chip';
@@ -1597,7 +1735,7 @@ function pintarElegidos(){
   // agrupadas por sentido, con el destino de cada línea en su propio renglón
   const porLado = {A: [], B: []};
   for(const v of g.vars) (porLado[v[4] === 'B' ? 'B' : 'A']).push(v);
-  const rotulo = {A: 'Ida', B: 'Vuelta'};
+  const rotulo = {A: rotuloSentido(g, 'A'), B: rotuloSentido(g, 'B')};
   const hayAmbos = porLado.A.length && porLado.B.length;
   const hayOtrosGrupos = ed.grupos.length > 1;
   for(const s of ['A', 'B']){
@@ -2034,10 +2172,10 @@ function resumenGrupo(g){
     lineas: lineas,
     variantes: g.vars.map(function(v){ return v[6]; }),
     sentidoFiltro: g.sentidoFiltro,
-    traz: {A: {v: g.traz.A.v, calles: g.traz.A.calles, texto: g.traz.A.texto},
-           B: {v: g.traz.B.v, calles: g.traz.B.calles, texto: g.traz.B.texto}},
+    traz: {A: {v: g.traz.A.v, calles: g.traz.A.calles, texto: g.traz.A.texto, etiqueta: rotuloSentido(g, 'A')},
+           B: {v: g.traz.B.v, calles: g.traz.B.calles, texto: g.traz.B.texto, etiqueta: rotuloSentido(g, 'B')}},
     recorridos: g.vars.map(function(v){
-      return {linea:v[0], sentido:v[4], destino:v[3],
+      return {linea:v[0], sentido:v[4], destino: destinoVariante(v) || v[3], descripcion: v[3],
               empresa: window.D_EMPRESAS ? (window.D_EMPRESAS[v[1]] || '') : ''};
     }),
     recorridos_originales: origs,
@@ -2106,14 +2244,14 @@ async function guardar(nuevoEstado){
       const ls = g.vars.map(function(v){ return v[0]; }).filter(function(x,j,a){ return a.indexOf(x)===j; });
       const conTraz = sentidosConTrazado(g);
       const txt = conTraz.length > 1
-        ? ('Ida: ' + (g.traz.A.texto || 's/d') + '  ·  Vuelta: ' + (g.traz.B.texto || 's/d'))
+        ? (rotuloSentido(g, 'A') + ': ' + (g.traz.A.texto || 's/d') + '  ·  ' + rotuloSentido(g, 'B') + ': ' + (g.traz.B.texto || 's/d'))
         : (g.traz[conTraz[0] || g.dibujando].texto || 's/d');
       return (ls.length ? ls.join(', ') : 'Grupo ' + (i+1)) + ': ' + txt;
     }).join('   |   ');
   }else if(gUnico){
     const conTraz = sentidosConTrazado(gUnico);
     ed.recorridoTexto = conTraz.length > 1
-      ? ('Ida: ' + (gUnico.traz.A.texto || 's/d') + '  ·  Vuelta: ' + (gUnico.traz.B.texto || 's/d'))
+      ? (rotuloSentido(gUnico, 'A') + ': ' + (gUnico.traz.A.texto || 's/d') + '  ·  ' + rotuloSentido(gUnico, 'B') + ': ' + (gUnico.traz.B.texto || 's/d'))
       : (gUnico.traz[conTraz[0] || gUnico.dibujando].texto || '');
   }else ed.recorridoTexto = '';
   ed.principal = $('edPrincipal').value.trim();

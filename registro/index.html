@@ -346,9 +346,10 @@ function buscarLineas(texto){
   while((m = re.exec(texto))){
     const toks = m[1].split(/[\s,;\/()]+/).filter(Boolean);
     let tomadas = 0, saltadas = 0;
-    for(const t0 of toks){
-      const t = t0.replace(/[.:]+$/,'');
+    for(let i = 0; i < toks.length; i++){
+      const t = toks[i].replace(/[.:]+$/,'');
       if(/^(y|e|las?|n[º°o]\.?|nros?\.?|números?)$/i.test(t)) continue;
+      if(/^\d+$/.test(t) && /^(de|del)$/i.test(toks[i+1] || '')) break;   // "25 de Mayo", "18 de Julio": es una calle
       if(esCodigoLinea(t)){ set.add(t); tomadas++; continue; }
       if(/[a-záéíóúñ]/.test(t) && tomadas>0) break;   // terminó la lista
       if(/[a-záéíóúñ]{2,}/i.test(t) && tomadas===0 && ++saltadas > 3) break;  // "por Colonia", "de la"…
@@ -590,7 +591,12 @@ function analizarCampos(campos, texto, anioBase){
   let titulo = calle ? calle + (entre ? ` (${entre})` : '') : '';
   if(motivo) titulo = titulo ? `${titulo} – ${motivo}` : motivo;
   const obs = [];
-  const hora = val(/^(hora|horario)/i); if(hora) obs.push('Hora: ' + hora);
+  let hora = val(/^(hora|horario)/i);
+  if(!hora){   // "06/12/2026 06:00 a 06/12/2026 17:00": la hora viene dentro de Fecha
+    const hs = (textoFecha.match(/\b\d{1,2}[:.]\d{2}\b/g) || []).map(x => x.replace('.', ':'));
+    if(hs.length) hora = hs.length > 1 ? `${hs[0]} a ${hs[hs.length-1]}` : hs[0];
+  }
+  if(hora) obs.push('Hora: ' + hora);
   bloquesLineas.forEach(c => c.valor && obs.push(c.etiqueta + ': ' + c.valor));
   const prov = val(/^(paradas? )?provisori/i); if(prov) obs.push('Paradas provisorias: ' + prov);
   campos.filter(c => c.valor && !/^(calle|principal|v[ií]as? principal|entre|fecha|hora|horario|motivo|l[ií]neas?\b|paradas?|provisori|observaci|modificado)/i.test(c.etiqueta))

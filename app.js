@@ -1217,18 +1217,54 @@ function destinoIndice(v){
   if(!ini || !fin || !c1 || !c2) return -1;
   return (destDist(fin, c1.punto) + destDist(ini, c2.punto)) <= (destDist(fin, c2.punto) + destDist(ini, c1.punto)) ? 0 : 1;
 }
+// Hacia dónde se mueven las variantes de un sentido (de su primera a su última parada).
+// Se toma la dirección promedio y se nombra si el 70 % de las líneas va para ese lado (±60°).
+function rumboGeneral(vars, s){
+  const angs = [];
+  for(const v of (vars || [])) if((v[4] || 'A') === s){
+    const ps = v[9] || []; if(ps.length < 2) continue;
+    const a = destPunto(ps[0]), b = destPunto(ps[ps.length-1]); if(!a || !b) continue;
+    const dx = (b[1] - a[1]) * 0.82, dy = b[0] - a[0];
+    if(dx*dx + dy*dy < 0.01 * 0.01) continue;                 // recorridos muy cortos no cuentan
+    angs.push(Math.atan2(dy, dx));                            // 0 = Este, π/2 = Norte
+  }
+  if(angs.length < 2) return null;
+  const mx = angs.reduce(function(t, x){ return t + Math.cos(x); }, 0), my = angs.reduce(function(t, x){ return t + Math.sin(x); }, 0);
+  const media = Math.atan2(my, mx);
+  const cerca = angs.filter(function(x){ let d = Math.abs(x - media); if(d > Math.PI) d = 2*Math.PI - d; return d <= Math.PI / 3; }).length;
+  if(cerca < angs.length * 0.7) return null;
+  const nombres = ['Este', 'Noreste', 'Norte', 'Noroeste', 'Oeste', 'Suroeste', 'Sur', 'Sureste'];
+  const grados = (media * 180 / Math.PI + 360) % 360;
+  return nombres[Math.round(grados / 45) % 8];
+}
 // "Hacia Pocitos" / "Hacia Pocitos / Punta Carretas" para un sentido de un grupo de variantes
 function etiquetaSentido(vars, s){
-  const ds = [];
+  const cuenta = new Map();   // destino → cantidad de líneas que van hacia ahí
   for(const v of (vars || [])) if((v[4] || 'A') === s){
     let d = destinoVariante(v);
     if(!d) for(const o of (window.D_VARS || [])){
       if(o[0] === v[0] && (o[4] || 'A') === s && o !== v){ d = destinoVariante(o); if(d) break; }
     }
-    if(d && ds.indexOf(d) < 0) ds.push(d);
+    if(d) cuenta.set(d, (cuenta.get(d) || 0) + 1);
   }
-  if(!ds.length) return s === 'B' ? 'Vuelta' : 'Ida';
-  return 'Hacia ' + ds.slice(0, 3).join(' / ');
+  const generico = s === 'B' ? 'Vuelta' : 'Ida';
+  if(!cuenta.size) return generico;
+  // Solo se nombra el destino si uno, dos o tres destinos juntan la mayoría de las líneas (60 % o más);
+  // si van repartidas a muchos lugares, un "Hacia…" confundiría más de lo que aclara.
+  const todos = [...cuenta.keys()].sort(function(x, y){ return cuenta.get(y) - cuenta.get(x); });
+  const total = [...cuenta.values()].reduce(function(a, b){ return a + b; }, 0);
+  // Solo se juntan destinos de la misma zona que el principal (a menos de ~2 km): si no, van para lados distintos
+  const C = destCentros(), lugar = function(d){ const c = C.get(destNorm(d)); return c ? c.punto : null; };
+  const p0 = lugar(todos[0]);
+  const ds = todos.filter(function(d, i){ const p = lugar(d); return i === 0 || (p0 && p && destDist(p0, p) <= 0.018 * 0.018); });
+  let suma = 0;
+  for(let k = 0; k < Math.min(3, ds.length); k++){
+    suma += cuenta.get(ds[k]);
+    if(suma >= total * 0.6) return 'Hacia ' + ds.slice(0, k + 1).join(' / ');
+  }
+  // Destinos muy repartidos: se nombra la dirección general si la mayoría (70 %) va para el mismo lado
+  const rumbo = rumboGeneral(vars, s);
+  return rumbo ? 'Hacia el ' + rumbo : generico;
 }
 
 // Rótulo de un sentido del grupo: "Hacia Pocitos" (o "Ida"/"Vuelta" si no hay datos)

@@ -593,8 +593,12 @@ function analizarCampos(campos, texto, anioBase){
   const obs = [];
   let hora = val(/^(hora|horario)/i);
   if(!hora){   // "06/12/2026 06:00 a 06/12/2026 17:00": la hora viene dentro de Fecha
+    const pares = [...textoFecha.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\s+(\d{1,2}[:.]\d{2})\b/g)];
     const hs = (textoFecha.match(/\b\d{1,2}[:.]\d{2}\b/g) || []).map(x => x.replace('.', ':'));
-    if(hs.length) hora = hs.length > 1 ? `${hs[0]} a ${hs[hs.length-1]}` : hs[0];
+    if(pares.length >= 2 && (pares[0][1] !== pares[pares.length-1][1] || pares[0][2] !== pares[pares.length-1][2])){
+      const p1 = pares[0], p2 = pares[pares.length-1], dm = (p) => `${pad2(+p[1])}/${pad2(+p[2])}`;
+      hora = `${p1[3].replace('.', ':')} del ${dm(p1)} a ${p2[3].replace('.', ':')} del ${dm(p2)}`;   // pasa la medianoche
+    } else if(hs.length) hora = hs.length > 1 ? `${hs[0]} a ${hs[hs.length-1]}` : hs[0];
   }
   if(hora) obs.push('Hora: ' + hora);
   bloquesLineas.forEach(c => c.valor && obs.push(c.etiqueta + ': ' + c.valor));
@@ -1277,7 +1281,12 @@ async function geocodificarRecorrido(r, ref, principal){
   for(let i = 0; i < cands.length; i++){
     const c = cands[i]; if(!c.length) continue;
     const ok = c.reduce((best, x) => (!prev || dist2(x.ll, prev) < dist2(best.ll, prev)) ? x : best);
-    if(prev && dist2(ok.ll, prev) > (actual.length ? 0.015 : 0.03)**2){   // >1,5 km del punto anterior
+    // ¿La esquina existe en un solo lugar? (todas las coincidencias a menos de ~450 m entre sí)
+    const unica = c.every(x => dist2(x.ll, c[0].ll) < 0.004**2);
+    if(unica){
+      // sin ambigüedad: se usa aunque quede lejos (zona rural); solo se corta el trazo si salta más de ~10 km
+      if(prev && actual.length && dist2(ok.ll, prev) > 0.09**2) cerrar();
+    } else if(prev && dist2(ok.ll, prev) > (actual.length ? 0.015 : 0.03)**2){   // nombre repetido en varios barrios
       cerrar();
       if(dist2(ok.ll, ref2 || ok.ll) > 0.03**2) continue;                   // otro lugar de la ciudad con el mismo nombre
     }
@@ -1330,7 +1339,7 @@ async function geocodificarDesvio(d){
   if(!ref && items.length){
     const o = items[0].opciones[0]; ref = o[0].ll;
   }
-  const res = { v:6, zonas:[], paradas:[], recorridos:[], sinUbicar, esquinasFaltantes:[] };
+  const res = { v:7, zonas:[], paradas:[], recorridos:[], sinUbicar, esquinasFaltantes:[] };
   for(const it of items){
     let coords = it.opciones.map(o => (o.length === 1 || !ref) ? o[0].ll : o.reduce((best, c) => dist2(c.ll, ref) < dist2(best.ll, ref) ? c : best).ll);
     if(it.tipo === 'tramo' && coords.length === 2 && it.calle) coords = await trazarPorCalle(it.calle, coords[0], coords[1]);
@@ -1351,7 +1360,7 @@ async function geocodificarDesvio(d){
 }
 
 async function geoDe(d){
-  if(d.geo && d.geo.v === 6) return d.geo;
+  if(d.geo && d.geo.v === 7) return d.geo;
   const g = await geocodificarDesvio(d);
   d.geo = g;
   // Guardar para la próxima (solo usuarios con permiso de edición)

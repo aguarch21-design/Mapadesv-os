@@ -327,6 +327,7 @@ async function cargarDesvios(){
     desvios = data || [];
     pintarLista();
     dibujarDesvios();
+    refrescarExpediente();
     $('sello').textContent = 'Actualizado ' + hace(new Date().toISOString());
   }catch(err){
     aviso('No se pudieron cargar los desvíos: ' + err.message, 'err');
@@ -440,6 +441,8 @@ async function borrarSeleccionados(){
 }
 
 function seleccionar(d){
+  // al elegir un desvío se abre su expediente (encabezado, alteraciones, mapa y ficha)
+  if(typeof abrirExpediente === 'function'){ abrirExpediente(d); return; }
   seleccionado = d;
   pintarLista();
   dibujarDesvios();
@@ -454,6 +457,7 @@ function seleccionar(d){
 function dibujarDesvios(){
   capaDesvios.clearLayers();
   if(modo === 'editor') return;   // editando: el mapa muestra solo la propuesta en curso
+  if(EXP) return;                 // con un expediente abierto, el mapa es el del expediente
   const lista = (esEditor ? desvios : activos()).filter(d => !seleccionado || d.id === seleccionado.id || d.estado === 'activo');
   for(const d of lista){
     const foco = seleccionado && seleccionado.id === d.id;
@@ -1906,6 +1910,7 @@ async function editarDesvio(d){
 }
 
 function abrirEditor(){
+  if(EXP) cerrarExpediente(true);
   if(modoSel) salirModoSel();
   modo = 'editor';
   document.body.classList.add('editando');
@@ -2351,6 +2356,732 @@ async function eliminar(){
   await cargarDesvios();
 }
 
+/* ================= EXPEDIENTE: ESQUINAS Y SENTIDO REAL =================
+   Cada trazado del desvío se nombra por las esquinas del corte:
+   "Desde Paullier hacia Domingo Aramburú". Las esquinas salen del campo
+   "Entre" y del callejero local (datos/calles.js), sin servicios externos. */
+const EXP_ABREV = {dr:'doctor', dra:'doctora', gral:'general', av:'avenida', avda:'avenida',
+  bv:'bulevar', bvar:'bulevar', bvr:'bulevar', cno:'camino', pte:'presidente', ing:'ingeniero',
+  cnel:'coronel', tte:'teniente', pje:'pasaje', psje:'pasaje', rbla:'rambla', arq:'arquitecto',
+  prof:'profesor', mtro:'maestro', sta:'santa', sto:'santo', gdor:'gobernador', brig:'brigadier',
+  cap:'capitan', cmte:'comandante', mons:'monsenor', pbro:'presbitero', esc:'escribano',
+  cdte:'comandante', gob:'gobernador', mcal:'mariscal', alte:'almirante', sgto:'sargento', nal:'nacional'};
+const EXP_VACIAS = new Set(['avenida','bulevar','camino','calle','doctor','doctora','general','presidente',
+  'ingeniero','coronel','teniente','pasaje','rambla','arquitecto','profesor','maestro','gobernador',
+  'brigadier','capitan','comandante','monsenor','presbitero','escribano','mariscal','almirante','sargento',
+  'de','del','la','las','los','el','y','e','ruta','nacional','perimetral','esq','esquina','entre','a','al']);
+const EXP_NUM = ['cero','uno','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once','doce',
+  'trece','catorce','quince','dieciseis','diecisiete','dieciocho','diecinueve','veinte','veintiuno',
+  'veintidos','veintitres','veinticuatro','veinticinco','veintiseis','veintisiete','veintiocho','veintinueve','treinta'];
+
+function expTokens(nombre){
+  let s = sinAcentos(nombre).replace(/[.]/g, ' ').replace(/[^a-z0-9ñ ]+/g, ' ');
+  s = s.replace(/\btreinta y (uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b/g,
+    function(m, u){ return String(30 + EXP_NUM.indexOf(u)); });
+  const out = [];
+  for(let t of s.split(/\s+/)){
+    if(!t) continue;
+    if(EXP_ABREV[t]) t = EXP_ABREV[t];
+    const n = EXP_NUM.indexOf(t);
+    if(n > 0) t = String(n);
+    if(EXP_VACIAS.has(t)) continue;
+    out.push(t);
+  }
+  return out;
+}
+function expTokenIgual(q, n){
+  if(q === n) return true;
+  if(/^\d+$/.test(q) || /^\d+$/.test(n)) return false;
+  if(q.length <= 2) return n.indexOf(q) === 0;          // iniciales: "J." = Juan
+  if(n.length <= 2) return q.indexOf(n) === 0;
+  return q.length >= 4 && n.length >= 4 && (n.indexOf(q) === 0 || q.indexOf(n) === 0);
+}
+// cuántas palabras del pedido aparecen en el nombre (cada una una sola vez)
+function expCoinciden(qt, nt){
+  const usadas = new Set(); let k = 0;
+  for(const q of qt){
+    for(let i = 0; i < nt.length; i++){
+      if(!usadas.has(i) && expTokenIgual(q, nt[i])){ usadas.add(i); k++; break; }
+    }
+  }
+  return k;
+}
+let EXP_TOK_N = null;
+const EXP_CACHE_IDS = new Map();
+// Ids de CALLES_N que corresponden a un nombre escrito a mano.
+// estricto: todas las palabras; si no hay ninguna, se acepta la mitad
+// siempre que coincida la última (suele ser el apellido).
+function expIdsCalle(nombre){
+  if(typeof CALLES_N === 'undefined') return new Set();
+  const clave = String(nombre || '').trim().toLowerCase();
+  if(EXP_CACHE_IDS.has(clave)) return EXP_CACHE_IDS.get(clave);
+  if(!EXP_TOK_N) EXP_TOK_N = CALLES_N.map(expTokens);
+  const qt = expTokens(nombre);
+  const ids = new Set();
+  if(qt.length){
+    for(let i = 0; i < EXP_TOK_N.length; i++)
+      if(EXP_TOK_N[i].length && expCoinciden(qt, EXP_TOK_N[i]) === qt.length) ids.add(i);
+    if(!ids.size && qt.length > 1){
+      const ult = qt[qt.length-1];
+      for(let i = 0; i < EXP_TOK_N.length; i++){
+        const nt = EXP_TOK_N[i];
+        if(!nt.length || !nt.some(function(n){ return expTokenIgual(ult, n); })) continue;
+        if(expCoinciden(qt, nt) * 2 >= qt.length) ids.add(i);
+      }
+    }
+  }
+  EXP_CACHE_IDS.set(clave, ids);
+  return ids;
+}
+function expDist(a, b){ const dx = (a[1]-b[1])*KX, dy = (a[0]-b[0])*KY; return Math.sqrt(dx*dx + dy*dy); }
+
+// Cruce entre dos calles, el más cercano al punto de referencia.
+function expCruce(calle1, calle2, ref, maxM){
+  if(typeof CRUCES === 'undefined') return null;
+  const a = expIdsCalle(calle1), b = expIdsCalle(calle2);
+  if(!a.size || !b.size) return null;
+  let mejor = null, dm = Infinity;
+  for(const c of CRUCES){
+    let ta = false, tb = false;
+    for(let k = 2; k < c.length; k++){ if(a.has(c[k])) ta = true; if(b.has(c[k])) tb = true; }
+    if(!ta || !tb) continue;
+    const d = ref ? expDist([c[0], c[1]], ref) : 0;
+    if(d < dm){ dm = d; mejor = c; }
+  }
+  if(!mejor || dm > (maxM || 2500)) return null;
+  return [mejor[0], mejor[1]];
+}
+
+// "Paullier - Domingo Aramburú", "Luis de la Peña y Sagastume", "Cnel. Raíz"
+function expPartesEntre(entre){
+  const out = [];
+  for(const p of String(entre || '').split(/\s+-\s+|\s*[–—\/,;]\s*/)){
+    const t = p.trim();
+    if(!t) continue;
+    if(/\sy\s/i.test(t) && !expIdsCalle(t).size){
+      for(const q of t.split(/\s+y\s+/i)) if(q.trim()) out.push(q.trim());
+    }else out.push(t);
+  }
+  return out;
+}
+
+function expEsquinas(d, ref){
+  const principal = d.principal || d.titulo || '';
+  const res = [];
+  for(const nom of expPartesEntre(d.entre)){
+    const ll = expCruce(principal, nom, ref);
+    if(ll && !res.some(function(e){ return expDist(e.ll, ll) < 25; })) res.push({nombre: nom, ll: ll});
+  }
+  return res;
+}
+
+// Nombre lindo para una calle del callejero: "DR DOMINGO ARAMBURU" -> "Dr. Domingo Aramburu"
+function expLindo(s){
+  return String(s || '').toLowerCase().replace(/(^|\s)(\S)/g, function(m, a, b){ return a + b.toUpperCase(); })
+    .replace(/\b(Dr|Gral|Av|Bv|Cno|Pte|Ing|Cnel|Psje|Rbla|Arq|Prof|Mons)\b/g, '$1.')
+    .replace(/\b(De|Del|La|Las|Los|Y)\b/g, function(m){ return m.toLowerCase(); });
+}
+// Esquina de la calle principal más cercana a un punto (para cuando "Entre"
+// no alcanza para ubicar los dos extremos)
+function expEsquinaCercana(principal, p, maxM){
+  if(typeof CRUCES === 'undefined') return null;
+  const a = expIdsCalle(principal);
+  if(!a.size) return null;
+  let mejor = null, dm = Infinity, otro = null;
+  for(const c of CRUCES){
+    let ta = false, ob = null;
+    for(let k = 2; k < c.length; k++){ if(a.has(c[k])) ta = true; else ob = c[k]; }
+    if(!ta || ob == null) continue;
+    const d = expDist([c[0], c[1]], p);
+    if(d < dm){ dm = d; mejor = c; otro = ob; }
+  }
+  if(!mejor || dm > (maxM || 250)) return null;
+  return {nombre: expLindo(CALLES_N[otro]), ll: [mejor[0], mejor[1]]};
+}
+
+// distancia mínima (m) de un punto a una variante
+function expDistVariante(partes, p){
+  let m = Infinity;
+  for(const pts of partes)
+    for(let i = 0; i < pts.length-1; i++){
+      const d = distTramo(p[0], p[1], pts[i], pts[i+1]);
+      if(d < m) m = d;
+    }
+  return Math.sqrt(m);
+}
+
+function expLargo(v){ let m = 0; for(let i = 1; i < v.length; i++) m += expDist(v[i-1], v[i]); return m; }
+
+// Metros de cada calle del recorrido alternativo. Se reparte el trazado entre
+// las calles (en el orden en que figuran) según a cuál queda más cerca cada
+// tramo, usando cruces y rótulos del callejero.
+function expMetrosPorCalle(v, calles){
+  const total = expLargo(v);
+  if(!calles || !calles.length) return {total: total, calles: []};
+  if(calles.length === 1 || typeof CRUCES === 'undefined') return {total: total, calles: calles.map(function(c, i){ return {calle: c, m: i ? 0 : total}; })};
+  // puntos del callejero de cada calle, solo cerca del trazado
+  let la0 = Infinity, la1 = -Infinity, lo0 = Infinity, lo1 = -Infinity;
+  for(const p of v){ la0 = Math.min(la0, p[0]); la1 = Math.max(la1, p[0]); lo0 = Math.min(lo0, p[1]); lo1 = Math.max(lo1, p[1]); }
+  la0 -= .004; la1 += .004; lo0 -= .005; lo1 += .005;
+  const dentro = function(a, b){ return a >= la0 && a <= la1 && b >= lo0 && b <= lo1; };
+  const pts = calles.map(function(c){
+    const ids = expIdsCalle(c), out = [];
+    if(!ids.size) return out;
+    for(const x of CRUCES){ if(!dentro(x[0], x[1])) continue;
+      for(let k = 2; k < x.length; k++) if(ids.has(x[k])){ out.push([x[0], x[1]]); break; } }
+    for(const x of CALLES) if(ids.has(x[0]) && dentro(x[1], x[2])) out.push([x[1], x[2]]);
+    return out;
+  });
+  // muestras cada ~20 m
+  const mues = [];
+  for(let i = 1; i < v.length; i++){
+    const L2 = expDist(v[i-1], v[i]), n = Math.max(1, Math.round(L2 / 20));
+    for(let k = 0; k < n; k++){
+      const t = (k + .5) / n;
+      mues.push({p: [v[i-1][0] + (v[i][0]-v[i-1][0])*t, v[i-1][1] + (v[i][1]-v[i-1][1])*t], m: L2 / n});
+    }
+  }
+  const K = calles.length, N = mues.length;
+  const costo = function(i, k){
+    if(!pts[k].length) return 60;
+    let m = Infinity;
+    for(const q of pts[k]){ const d = expDist(mues[i].p, q); if(d < m) m = d; }
+    return Math.min(m, 300);
+  };
+  // programación dinámica: cada muestra a una calle, sin volver atrás
+  const C = [], P = [];
+  for(let i = 0; i < N; i++){
+    C.push(new Array(K).fill(Infinity)); P.push(new Array(K).fill(0));
+    for(let k = 0; k < K; k++){
+      const c = costo(i, k);
+      if(i === 0){ if(k === 0) C[i][k] = c; continue; }
+      const sigue = C[i-1][k], salta = k ? C[i-1][k-1] : Infinity;
+      if(sigue <= salta){ C[i][k] = sigue + c; P[i][k] = k; }
+      else { C[i][k] = salta + c; P[i][k] = k-1; }
+    }
+  }
+  const m = new Array(K).fill(0);
+  if(N){
+    let k = K - 1;
+    if(!isFinite(C[N-1][k])){ k = 0; for(let j = 1; j < K; j++) if(C[N-1][j] < C[N-1][k]) k = j; }
+    for(let i = N-1; i >= 0; i--){ m[k] += mues[i].m; k = P[i][k]; }
+  }
+  return {total: total, calles: calles.map(function(c, i){ return {calle: c, m: m[i]}; })};
+}
+
+let EXP_VAR_POR_COD = null;
+function expVariante(cod){
+  if(!EXP_VAR_POR_COD){
+    EXP_VAR_POR_COD = new Map();
+    for(const v of (window.D_VARS || [])) EXP_VAR_POR_COD.set(v[6], v);
+  }
+  return EXP_VAR_POR_COD.get(cod) || null;
+}
+
+// Grupos tal como están guardados (los desvíos viejos tienen uno solo, sin "grupos")
+function expGruposGuardados(d){
+  const r = d.resumen || {};
+  if(r.grupos && r.grupos.length) return r.grupos;
+  return [{
+    lineas: (d.lineas && d.lineas.length) ? d.lineas : (d.linea ? String(d.linea).split(/\s*,\s*/) : []),
+    variantes: d.variantes || [],
+    traz: r.traz || trazDesde(d),
+    paradas_suspendidas: r.paradas_suspendidas || [],
+    provisorias: d.paradas_provisorias || []
+  }];
+}
+
+function expListaY(xs){
+  if(xs.length <= 1) return xs.join('');
+  return xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length-1];
+}
+
+// Arma las alteraciones del desvío: una por cada trazado (grupo y sentido),
+// con sus líneas, sus paradas y el nombre por esquinas.
+function expAlteraciones(d){
+  const grupos = expGruposGuardados(d);
+  // punto de referencia: el centro de todo lo dibujado
+  const todos = [];
+  for(const g of grupos){
+    for(const s of ['A','B']) for(const p of ((g.traz && g.traz[s] && g.traz[s].v) || [])) todos.push(p);
+    for(const p of (g.paradas_suspendidas || [])) if(p.lat != null) todos.push([p.lat, p.lon]);
+  }
+  let ref = null;
+  if(todos.length){
+    let a = 0, b = 0; for(const p of todos){ a += p[0]; b += p[1]; }
+    ref = [a / todos.length, b / todos.length];
+  }
+  const esquinas = ref ? expEsquinas(d, ref) : [];
+  const principal = d.principal || d.titulo || '';
+  const alts = [];
+  grupos.forEach(function(g, gi){
+    const vars = (g.variantes || []).map(expVariante).filter(Boolean);
+    const conTraz = ['A','B'].filter(function(s){ return g.traz && g.traz[s] && g.traz[s].v && g.traz[s].v.length > 1; });
+    const sentidos = conTraz.length ? conTraz : [null];
+    for(const s of sentidos){
+      const tr = s ? g.traz[s] : null;
+      // líneas de este trazado: las de su sentido; con un solo trazado, todas
+      let vs = vars;
+      if(s && conTraz.length > 1) vs = vars.filter(function(v){ return (v[4] || 'A') === s; });
+      if(!vs.length) vs = vars;
+      // nombre por esquinas: la más cercana al comienzo del trazado es "desde"
+      let desde = null, hacia = null;
+      if(tr){
+        const ini = tr.v[0], fin = tr.v[tr.v.length-1];
+        if(esquinas.length >= 2){
+          let mejor = null;
+          for(let i = 0; i < esquinas.length; i++) for(let j = 0; j < esquinas.length; j++){
+            if(i === j) continue;
+            const c = expDist(ini, esquinas[i].ll) + expDist(fin, esquinas[j].ll);
+            if(!mejor || c < mejor.c) mejor = {c: c, i: i, j: j};
+          }
+          desde = esquinas[mejor.i]; hacia = esquinas[mejor.j];
+        }else{
+          const eIni = expEsquinaCercana(principal, ini, 400), eFin = expEsquinaCercana(principal, fin, 400);
+          if(esquinas.length === 1){
+            const e = esquinas[0];
+            if(expDist(ini, e.ll) <= expDist(fin, e.ll)){ desde = e; hacia = eFin; }
+            else { hacia = e; desde = eIni; }
+          }else{ desde = eIni; hacia = eFin; }
+          if(desde && hacia && desde.nombre === hacia.nombre) hacia = null;
+        }
+      }
+      // tramo de cada variante según por qué esquinas pasa
+      const porVar = vs.map(function(v){
+        let tramo = null;
+        if(desde && hacia){
+          const partes = trazaDe(v).partes;
+          const pa = expDistVariante(partes, desde.ll) <= 60, pb = expDistVariante(partes, hacia.ll) <= 60;
+          tramo = (pa && pb) ? 'completo' : pa ? 'inicial' : pb ? 'final' : 'parcial';
+        }
+        return {v: v, tramo: tramo};
+      });
+      const lineas = [];
+      for(const x of vs) if(lineas.indexOf(x[0]) < 0) lineas.push(x[0]);
+      if(!lineas.length) for(const l of (g.lineas || [])) lineas.push(l);
+      // paradas suspendidas que usan estas variantes (las de otro sentido quedan en su pestaña)
+      const codsVars = new Set(); for(const v of vs) for(const c of v[9]) codsVars.add(c);
+      let susp = (g.paradas_suspendidas || []).filter(function(p){ return p.lat != null; });
+      if(sentidos.length > 1){
+        const propias = susp.filter(function(p){ return codsVars.has(p.cod); });
+        if(propias.length || !susp.length) susp = propias;
+      }
+      let prov = (g.provisorias || []).slice();
+      if(sentidos.length > 1 && tr){
+        const otro = g.traz[s === 'A' ? 'B' : 'A'].v;
+        prov = prov.filter(function(p){
+          const q = [p.lat, p.lon];
+          return expDistVariante([tr.v], q) <= expDistVariante([otro], q) + 1;
+        });
+      }
+      const tramos = porVar.map(function(x){ return x.tramo; }).filter(Boolean);
+      const tramoUnico = tramos.length && tramos.every(function(t){ return t === tramos[0]; }) ? tramos[0] : null;
+      alts.push({
+        grupo: gi, sentido: s, traza: tr ? tr.v : [], calles: tr ? (tr.calles || []) : [],
+        textoRecorrido: tr ? (tr.texto || '') : '', etiqueta: tr ? (tr.etiqueta || '') : '',
+        variantes: porVar, lineas: lineas, susp: susp, prov: prov,
+        desde: desde, hacia: hacia, tramo: tramoUnico
+      });
+    }
+  });
+  return {alts: alts, esquinas: esquinas, ref: ref};
+}
+
+function expDireccion(a){
+  if(a.desde && a.hacia) return 'Desde ' + a.desde.nombre + ' hacia ' + a.hacia.nombre;
+  if(a.hacia) return 'Hacia ' + a.hacia.nombre;
+  if(a.desde) return 'Desde ' + a.desde.nombre;
+  if(a.etiqueta && !/^(Ida|Vuelta)$/.test(a.etiqueta)) return a.etiqueta;
+  return a.sentido ? 'Sentido ' + (a.sentido === 'A' ? 'ida' : 'vuelta') : 'Sin recorrido alternativo';
+}
+function expTituloAlt(a){
+  return (a.lineas.length === 1 ? 'Línea ' : 'Líneas ') + expListaY(a.lineas) + ' · ' + expDireccion(a) +
+    (a.tramo ? ' · tramo ' + a.tramo : '');
+}
+
+/* ================= EXPEDIENTE: PANTALLA ================= */
+let EXP = null;                 // {d, info, alt}
+const EXP_CAPAS = {habitual:true, paradas:false, supr:true, prov:true};
+let capaExp = null, ctlExpLeyenda = null, ctlExpBotones = null;
+const EXP_ROJO = '#D12F2B', EXP_NARANJA = '#EE8A00', EXP_GRIS = '#8792A6';
+
+let callejeroPromesa = null;
+function cargarCallejero(){
+  if(typeof CRUCES !== 'undefined') return Promise.resolve();
+  if(callejeroPromesa) return callejeroPromesa;
+  callejeroPromesa = new Promise(function(resolve){
+    callesPedidas = true;
+    const s = document.createElement('script');
+    s.src = 'datos/calles.js';
+    s.onload = function(){ try{ dibujarNombresCalles(); }catch(e){} resolve(); };
+    s.onerror = function(){ callejeroPromesa = null; resolve(); };   // sin callejero: se usan los rótulos guardados
+    document.head.appendChild(s);
+  });
+  return callejeroPromesa;
+}
+
+function expEstadoVigencia(d){
+  const ahora = Date.now();
+  const a = d.desde ? new Date(d.desde).getTime() : null, b = d.hasta ? new Date(d.hasta).getTime() : null;
+  if(d.estado === 'finalizado') return {t:'Finalizado', c:'fin'};
+  if(d.estado === 'borrador') return {t:'Borrador', c:'fin'};
+  if(a && ahora < a) return {t:'Programado', c:'prog'};
+  if(b && ahora > b) return {t:'Vencido', c:'venc'};
+  return {t:'Vigente', c:'vig'};
+}
+
+async function abrirExpediente(d){
+  if(modo === 'editor') return;
+  seleccionado = d;
+  const mismo = EXP && EXP.d.id === d.id;
+  EXP = {d: d, info: null, alt: mismo ? EXP.alt : 0};
+  document.body.classList.add('expediente');
+  $('panelExp').innerHTML = '<div class="vacio">Armando el expediente…</div>';
+  $('expCab').innerHTML = ''; $('expTabs').innerHTML = ''; $('expCapas').innerHTML = '';
+  capaDesvios.clearLayers();
+  setTimeout(function(){ mapa.invalidateSize(); }, 0);
+  try{ await Promise.all([cargarBase(), cargarCallejero()]); }
+  catch(err){ aviso(err.message, 'err'); }
+  if(!EXP || EXP.d.id !== d.id) return;            // se cerró mientras cargaba
+  EXP.info = expAlteraciones(d);
+  if(EXP.alt >= EXP.info.alts.length) EXP.alt = 0;
+  pintarExpediente();
+  dibujarExpediente(true);
+  if(window.innerWidth <= 820) $('zonaMapa').scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+
+function cerrarExpediente(sinRedibujar){
+  if(!EXP && !document.body.classList.contains('expediente')) return;
+  EXP = null;
+  seleccionado = null;
+  document.body.classList.remove('expediente');
+  if(capaExp) capaExp.clearLayers();
+  if(ctlExpLeyenda){ ctlExpLeyenda.remove(); ctlExpLeyenda = null; }
+  if(ctlExpBotones){ ctlExpBotones.remove(); ctlExpBotones = null; }
+  setTimeout(function(){ mapa.invalidateSize(); }, 0);
+  if(!sinRedibujar){ pintarLista(); dibujarDesvios(); }
+}
+
+// Al refrescar la lista cada 45 s: si el desvío abierto cambió, se actualiza sin mover el mapa
+function refrescarExpediente(){
+  if(!EXP || !EXP.info) return;
+  const nd = desvios.find(function(x){ return x.id === EXP.d.id; });
+  if(!nd){ cerrarExpediente(); return; }
+  if(nd.actualizado_en === EXP.d.actualizado_en && nd.estado === EXP.d.estado) return;
+  EXP.d = nd; seleccionado = nd;
+  EXP.info = expAlteraciones(nd);
+  if(EXP.alt >= EXP.info.alts.length) EXP.alt = 0;
+  pintarExpediente();
+  dibujarExpediente(false);
+}
+
+function expEl(tag, cls, txt){
+  const e = document.createElement(tag);
+  if(cls) e.className = cls;
+  if(txt != null) e.textContent = txt;
+  return e;
+}
+function expDato(rotulo, valor, extra){
+  const c = expEl('div', 'expDato');
+  c.appendChild(expEl('span', 'r', rotulo));
+  const v = expEl('b', null, valor || '—');
+  c.appendChild(v);
+  if(extra) c.appendChild(extra);
+  return c;
+}
+function expMetros(m){ return m >= 1000 ? (m/1000).toFixed(1).replace('.', ',') + ' km' : Math.round(m / 10) * 10 + ' m'; }
+
+function pintarExpediente(){
+  if(!EXP || !EXP.info) return;
+  const d = EXP.d, info = EXP.info, a = info.alts[EXP.alt];
+
+  // ---- cabecera ----
+  const cab = $('expCab');
+  cab.innerHTML = '';
+  const tit = expEl('div', 'expTit');
+  tit.appendChild(expEl('span', 'expSobre', 'Expediente de desvío'));
+  const vig = expEstadoVigencia(d);
+  tit.appendChild(expEl('span', 'expEstado ' + vig.c, vig.t));
+  const cerrar = expEl('button', 'expCerrar', '✕ Cerrar');
+  cerrar.title = 'Volver a la lista de desvíos';
+  cerrar.onclick = function(){ cerrarExpediente(); };
+  tit.appendChild(cerrar);
+  cab.appendChild(tit);
+  const datos = expEl('div', 'expDatos');
+  datos.appendChild(expDato('Calle principal', d.principal || d.titulo));
+  datos.appendChild(expDato('Vigencia', (d.desde ? fechaAtexto(d.desde) : 'a confirmar') +
+    (d.hasta ? '  →  ' + fechaAtexto(d.hasta) : '  →  hasta nuevo aviso')));
+  datos.appendChild(expDato('Motivo', d.motivo));
+  datos.appendChild(expDato('Alteraciones', String(info.alts.length)));
+  const esq = info.esquinas.map(function(e){ return e.nombre; });
+  datos.appendChild(expDato('Punto de obstrucción',
+    esq.length >= 2 ? 'Entre ' + expListaY(esq) : (d.entre ? (esq.length ? 'Esquina ' : 'Entre ') + d.entre : 'Sin indicar')));
+  cab.appendChild(datos);
+
+  // ---- pestañas: una por alteración ----
+  const tabs = $('expTabs');
+  tabs.innerHTML = '';
+  info.alts.forEach(function(x, i){
+    const b = expEl('button', 'expTab' + (i === EXP.alt ? ' on' : ''));
+    b.appendChild(expEl('b', null, (x.lineas.length === 1 ? 'Línea ' : 'Líneas ') + expListaY(x.lineas)));
+    b.appendChild(expEl('span', null, expDireccion(x) + (x.tramo ? ' · tramo ' + x.tramo : '')));
+    b.title = expTituloAlt(x);
+    b.onclick = function(){ EXP.alt = i; pintarExpediente(); dibujarExpediente(true); };
+    tabs.appendChild(b);
+  });
+  tabs.style.display = info.alts.length > 1 ? '' : 'none';
+
+  // ---- botones de capas ----
+  const capas = $('expCapas');
+  capas.innerHTML = '';
+  [['habitual','Recorridos habituales'], ['paradas','Paradas habituales'],
+   ['supr','Paradas suprimidas (' + a.susp.length + ')'], ['prov','Paradas provisorias (' + a.prov.length + ')']]
+  .forEach(function(par){
+    const b = expEl('button', 'expCapa c-' + par[0], par[1]);
+    b.setAttribute('aria-pressed', EXP_CAPAS[par[0]] ? 'true' : 'false');
+    b.onclick = function(){ EXP_CAPAS[par[0]] = !EXP_CAPAS[par[0]]; pintarExpediente(); dibujarExpediente(false); };
+    capas.appendChild(b);
+  });
+
+  // ---- panel lateral ----
+  const p = $('panelExp');
+  p.innerHTML = '';
+  const volver = expEl('button', 'expVolver', '← Todos los desvíos');
+  volver.onclick = function(){ cerrarExpediente(); };
+  p.appendChild(volver);
+
+  // Alteración
+  let caja = expEl('div', 'expCaja');
+  caja.appendChild(expEl('h3', null, 'Alteración' + (info.alts.length > 1 ? ' ' + (EXP.alt + 1) + ' de ' + info.alts.length : '')));
+  const chips = expEl('div', 'expChips');
+  for(const l of a.lineas) chips.appendChild(expEl('span', 'expLin', l));
+  caja.appendChild(chips);
+  caja.appendChild(expEl('div', 'expDir', expDireccion(a)));
+  caja.appendChild(expEl('div', 'expSub', 'Sobre ' + (d.principal || d.titulo) + (a.tramo ? ' · tramo ' + a.tramo : '')));
+  p.appendChild(caja);
+
+  // Recorrido alternativo, con metros por calle
+  caja = expEl('div', 'expCaja');
+  caja.appendChild(expEl('h3', null, 'Recorrido alternativo'));
+  if(a.traza.length > 1){
+    const mc = expMetrosPorCalle(a.traza, a.calles);
+    if(mc.calles.length){
+      const ol = expEl('ol', 'expCalles');
+      for(const c of mc.calles){
+        const li = expEl('li');
+        li.appendChild(expEl('span', null, c.calle));
+        if(mc.calles.length > 1 && c.m > 0) li.appendChild(expEl('em', null, expMetros(c.m)));
+        ol.appendChild(li);
+      }
+      caja.appendChild(ol);
+    }else if(a.textoRecorrido) caja.appendChild(expEl('p', 'expTexto', a.textoRecorrido));
+    caja.appendChild(expEl('div', 'expTotal', 'Extensión del desvío: ' + expMetros(mc.total)));
+  }else caja.appendChild(expEl('p', 'expTexto', a.textoRecorrido || 'No se trazó un recorrido alternativo para esta alteración.'));
+  p.appendChild(caja);
+
+  // Paradas
+  caja = expEl('div', 'expCaja');
+  caja.appendChild(expEl('h3', null, 'Paradas del desvío'));
+  const filaPar = function(rotulo, cls, lista, txt){
+    caja.appendChild(expEl('div', 'expSubt ' + cls, rotulo + ' (' + lista.length + ')'));
+    if(!lista.length){ caja.appendChild(expEl('div', 'expNada', cls === 'supr' ? 'No se suspenden paradas.' : 'No se habilitan paradas provisorias.')); return; }
+    const ul = expEl('ul', 'expParadas ' + cls);
+    for(const x of lista){
+      const li = expEl('li');
+      const t = txt(x);
+      if(t[0]) li.appendChild(expEl('b', null, t[0]));
+      li.appendChild(expEl('span', null, t[1]));
+      li.onclick = function(){ if(x.lat != null) mapa.setView([x.lat, x.lon], Math.max(mapa.getZoom(), 17)); };
+      ul.appendChild(li);
+    }
+    caja.appendChild(ul);
+  };
+  filaPar('Suprimidas', 'supr', a.susp, function(x){ return [String(x.cod), x.nombre || nombreParada(x.cod)]; });
+  filaPar('Provisorias', 'prov', a.prov, function(x){ return ['', x.nombre || 'Sin referencia']; });
+  p.appendChild(caja);
+
+  // Variantes cubiertas
+  caja = expEl('div', 'expCaja');
+  caja.appendChild(expEl('h3', null, 'Variantes cubiertas (' + a.variantes.length + ')'));
+  if(!a.variantes.length) caja.appendChild(expEl('div', 'expNada', 'Sin variantes asociadas.'));
+  const ulv = expEl('ul', 'expVars');
+  for(const x of a.variantes){
+    const li = expEl('li');
+    li.appendChild(expEl('span', 'expLin', x.v[0]));
+    const t = expEl('div', 'expVarTxt');
+    t.appendChild(expEl('b', null, 'Hacia ' + (destinoVariante(x.v) || destLindo(x.v[3] || ''))));
+    t.appendChild(expEl('span', null, x.v[3] || ''));
+    li.appendChild(t);
+    if(x.tramo) li.appendChild(expEl('span', 'expTramo t-' + x.tramo, x.tramo));
+    ulv.appendChild(li);
+  }
+  caja.appendChild(ulv);
+  p.appendChild(caja);
+
+  if(d.observaciones){
+    caja = expEl('div', 'expCaja');
+    caja.appendChild(expEl('h3', null, 'Observaciones'));
+    caja.appendChild(expEl('p', 'expTexto', d.observaciones));
+    p.appendChild(caja);
+  }
+
+  // Acciones
+  const acc = expEl('div', 'expAcc');
+  const bPdf = expEl('button', 'chip primario', 'Descargar comunicado (PDF)');
+  bPdf.onclick = function(){ generarPDF(d); };
+  acc.appendChild(bPdf);
+  if(esEditor){
+    const bEd = expEl('button', 'chip', 'Editar');
+    bEd.onclick = function(){ const x = EXP.d; cerrarExpediente(true); editarDesvio(x); };
+    acc.appendChild(bEd);
+    const bCo = expEl('button', 'chip', 'Correo');
+    bCo.onclick = function(){ enviarPorCorreo(d); };
+    acc.appendChild(bCo);
+    const bCp = expEl('button', 'chip', 'Copiar texto');
+    bCp.onclick = function(){ copiarTexto(d); };
+    acc.appendChild(bCp);
+  }
+  p.appendChild(acc);
+  const as = document.querySelector('aside');
+  if(as) as.scrollTop = 0;
+}
+
+function expFlechas(v){
+  // una flecha cada ~120 m, para que se vea hacia dónde circula
+  const out = [];
+  let acum = 60;
+  for(let i = 1; i < v.length; i++){
+    const L2 = expDist(v[i-1], v[i]);
+    let pos = acum;
+    while(pos < L2){
+      const t = pos / L2;
+      const ang = Math.atan2(-(v[i][0]-v[i-1][0])*KY, (v[i][1]-v[i-1][1])*KX) * 180 / Math.PI;
+      out.push({ll: [v[i-1][0] + (v[i][0]-v[i-1][0])*t, v[i-1][1] + (v[i][1]-v[i-1][1])*t], ang: ang});
+      pos += 120;
+    }
+    acum = pos - L2;
+  }
+  return out;
+}
+
+function expLimites(cual){
+  if(!EXP || !EXP.info) return null;
+  const a = EXP.info.alts[EXP.alt], pts = [];
+  if(cual !== 'paradas') for(const p of a.traza) pts.push(p);
+  if(cual !== 'desvio'){
+    for(const x of a.susp) pts.push([x.lat, x.lon]);
+    for(const x of a.prov) if(x.lat != null) pts.push([x.lat, x.lon]);
+  }
+  if(!pts.length) for(const e of EXP.info.esquinas) pts.push(e.ll);
+  return pts.length ? L.latLngBounds(pts) : null;
+}
+function expObstruccion(){
+  const a = EXP.info.alts[EXP.alt];
+  if(a.desde && a.hacia) return [a.desde.ll, a.hacia.ll];
+  if(EXP.info.esquinas.length >= 2) return [EXP.info.esquinas[0].ll, EXP.info.esquinas[1].ll];
+  if(EXP.info.esquinas.length === 1) return [EXP.info.esquinas[0].ll];
+  if(a.susp.length) return [[a.susp[0].lat, a.susp[0].lon]];
+  return a.traza.length ? [a.traza[Math.floor(a.traza.length/2)]] : null;
+}
+
+function dibujarExpediente(ajustar){
+  if(!capaExp) capaExp = L.layerGroup().addTo(mapa);
+  capaExp.clearLayers();
+  capaDesvios.clearLayers();
+  if(!EXP || !EXP.info) return;
+  const a = EXP.info.alts[EXP.alt];
+  const zona = expLimites('todo');
+  const zonaAmplia = zona ? zona.pad(1.2) : null;
+
+  // recorridos habituales de las variantes de esta alteración
+  if(EXP_CAPAS.habitual){
+    for(const x of a.variantes)
+      for(const parte of trazaDe(x.v).partes)
+        capaExp.addLayer(L.polyline(parte, {color: EXP_GRIS, weight: 5, opacity: .55, interactive: false, renderer: renderer}));
+  }
+  // paradas habituales cercanas (sin las suprimidas)
+  if(EXP_CAPAS.paradas && zonaAmplia){
+    const supr = new Set(a.susp.map(function(x){ return x.cod; })), vistas = new Set();
+    for(const x of a.variantes) for(const c of x.v[9]){
+      if(supr.has(c) || vistas.has(c)) continue;
+      vistas.add(c);
+      const ll = coordParada(c);
+      if(!ll || !zonaAmplia.contains(ll)) continue;
+      capaExp.addLayer(L.circleMarker(ll, {radius: 4, color: '#fff', weight: 1.5, fillColor: '#4F5B70', fillOpacity: 1, renderer: renderer})
+        .bindPopup('<b>Parada ' + c + '</b><br>' + esc(nombreParada(c))));
+    }
+  }
+  // tramo obstruido
+  const ob = expObstruccion();
+  if(ob && ob.length === 2)
+    capaExp.addLayer(L.polyline(ob, {color: '#1B1F2A', weight: 7, opacity: .85, dashArray: '2 9', lineCap: 'round', interactive: false}));
+  if(ob){
+    const c = ob.length === 2 ? [(ob[0][0]+ob[1][0])/2, (ob[0][1]+ob[1][1])/2] : ob[0];
+    capaExp.addLayer(L.marker(c, {interactive: true, zIndexOffset: 500, icon: L.divIcon({className: 'expIcoObs',
+      html: '<span>⛔</span>', iconSize: [26, 26], iconAnchor: [13, 13]})})
+      .bindPopup('<b>Punto de obstrucción</b><br>' + esc(EXP.d.principal || EXP.d.titulo) +
+        (EXP.d.entre ? '<br>Entre ' + esc(EXP.d.entre) : '')));
+  }
+  // recorrido alternativo: rojo, con flechas de sentido
+  if(a.traza.length > 1){
+    capaExp.addLayer(L.polyline(a.traza, {color: '#fff', weight: 11, opacity: .9, interactive: false}));
+    capaExp.addLayer(L.polyline(a.traza, {color: EXP_ROJO, weight: 7, opacity: 1, interactive: false}));
+    for(const f of expFlechas(a.traza))
+      capaExp.addLayer(L.marker(f.ll, {interactive: false, icon: L.divIcon({className: 'expFlecha',
+        html: '<i style="transform:rotate(' + f.ang.toFixed(0) + 'deg)">➤</i>', iconSize: [14, 14], iconAnchor: [7, 7]})}));
+    const ini = a.traza[0], fin = a.traza[a.traza.length-1];
+    capaExp.addLayer(L.circleMarker(ini, {radius: 6, color: '#fff', weight: 2, fillColor: EXP_ROJO, fillOpacity: 1})
+      .bindPopup('<b>Comienza el desvío</b>' + (a.desde ? '<br>' + esc(a.desde.nombre) : '')));
+    capaExp.addLayer(L.circleMarker(fin, {radius: 6, color: EXP_ROJO, weight: 3, fillColor: '#fff', fillOpacity: 1})
+      .bindPopup('<b>Retoma el recorrido</b>' + (a.hacia ? '<br>' + esc(a.hacia.nombre) : '')));
+  }
+  if(EXP_CAPAS.supr) for(const x of a.susp){
+    capaExp.addLayer(L.marker([x.lat, x.lon], {zIndexOffset: 800, icon: L.divIcon({className: 'expIcoSupr',
+      html: '<span>✕</span>', iconSize: [20, 20], iconAnchor: [10, 10]})})
+      .bindPopup('<b>Parada suprimida ' + esc(String(x.cod)) + '</b><br>' + esc(x.nombre || nombreParada(x.cod))));
+  }
+  if(EXP_CAPAS.prov) for(const x of a.prov){
+    if(x.lat == null) continue;
+    capaExp.addLayer(L.marker([x.lat, x.lon], {zIndexOffset: 900, icon: L.divIcon({className: 'expIcoProv',
+      html: '<span>P</span>', iconSize: [20, 20], iconAnchor: [10, 10]})})
+      .bindPopup('<b>Parada provisoria</b><br>' + esc(x.nombre || 'sin referencia')));
+  }
+
+  if(!ctlExpLeyenda){
+    ctlExpLeyenda = L.control({position: 'bottomleft'});
+    ctlExpLeyenda.onAdd = function(){
+      const div = L.DomUtil.create('div', 'expLeyenda');
+      div.innerHTML =
+        '<div><i class="l-desvio"></i>Recorrido alternativo</div>' +
+        '<div><i class="l-habitual"></i>Recorrido habitual</div>' +
+        '<div><i class="l-obs"></i>Tramo cortado</div>' +
+        '<div><span class="expIcoSupr mini"><span>✕</span></span>Parada suprimida</div>' +
+        '<div><span class="expIcoProv mini"><span>P</span></span>Parada provisoria</div>';
+      L.DomEvent.disableClickPropagation(div);
+      return div;
+    };
+    ctlExpLeyenda.addTo(mapa);
+  }
+  if(!ctlExpBotones){
+    ctlExpBotones = L.control({position: 'topright'});
+    ctlExpBotones.onAdd = function(){
+      const div = L.DomUtil.create('div', 'expBotMapa');
+      const mk = function(txt, fn){ const b = L.DomUtil.create('button', '', div); b.textContent = txt; b.onclick = fn; };
+      mk('Centrar en la obstrucción', function(){
+        const o = expObstruccion(); if(!o) return;
+        if(o.length === 2) mapa.fitBounds(L.latLngBounds(o), {padding: [80, 80], maxZoom: 18});
+        else mapa.setView(o[0], 17);
+      });
+      mk('Ajustar al desvío', function(){ const b = expLimites('desvio') || expLimites('todo'); if(b) mapa.fitBounds(b, {padding: [50, 50], maxZoom: 18}); });
+      mk('Ajustar a las paradas', function(){ const b = expLimites('paradas'); if(b) mapa.fitBounds(b, {padding: [60, 60], maxZoom: 18}); });
+      L.DomEvent.disableClickPropagation(div);
+      return div;
+    };
+    ctlExpBotones.addTo(mapa);
+  }
+  if(ajustar && zona) mapa.fitBounds(zona, {padding: [50, 50], maxZoom: 18});
+}
+
 /* ================= ARRANQUE ================= */
 async function iniciar(){
   iniciarMapa();
@@ -2417,6 +3148,9 @@ async function iniciar(){
     const todas = Array.prototype.every.call(cajas, function(i){ return i.checked; });
     Array.prototype.forEach.call(cajas, function(i){ i.checked = !todas; });
   };
+  document.addEventListener('keydown', e => {
+    if(e.key === 'Escape' && EXP && !document.querySelector('.modal.on')) cerrarExpediente();
+  });
   $('btnCopiar').onclick = ()=>{
     if(!seleccionado){ aviso('Elegí primero un desvío de la lista', 'err'); return; }
     copiarTexto(seleccionado);

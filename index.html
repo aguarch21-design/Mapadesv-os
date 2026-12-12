@@ -82,7 +82,9 @@
   body.modoSel .card.marcada{border-color:var(--navy); background:#fff; box-shadow:0 0 0 2px rgba(0,53,128,.12)}
   .card .lin{background:var(--gold); color:var(--navy-dark); font-weight:800; font-size:12.5px;
     padding:3px 8px; border-radius:3px}
-  .card .est{font-size:9.5px; font-weight:800; letter-spacing:1px; color:var(--ok)}
+  .card .est{font-size:9.5px; font-weight:800; letter-spacing:.6px; color:var(--ok)}
+  .card .est.expEstado{text-transform:uppercase; margin-left:auto}
+  .card.sel, .card:hover{border-color:#D12F2B33}
   .card.e-borrador .est{color:var(--muted)}
   .card.e-finalizado .est{color:var(--muted)}
   .card.e-borrador{opacity:.75}
@@ -202,8 +204,11 @@
   /* --- expediente de desvío --- */
   #zonaMapa{flex:1 1 0; min-width:0; display:flex; flex-direction:column; min-height:0}
   #zonaMapa #map{flex:1 1 0; min-height:0}
-  #expArriba{display:none; background:var(--card); border-bottom:1px solid var(--line)}
-  body.expediente #expArriba{display:block}
+  #expArriba{background:var(--card); border-bottom:1px solid var(--line)}
+  #expArriba{display:block}
+  body.editando #expArriba{display:none}
+  body:not(.expediente) #expCab, body:not(.expediente) #expTabs{display:none}
+  .expGeneral{font-size:12px; font-weight:700; color:var(--navy); align-self:center; margin-right:6px}
   #panelExp{display:none; padding:12px 14px 18px}
   body.expediente #panelExp{display:block}
   body.expediente #lista, body.expediente .barra, body.expediente .buscaBarra{display:none}
@@ -295,7 +300,8 @@
     #zonaMapa{flex:0 0 auto}
     #zonaMapa #map{flex:0 0 auto; height:56vh}
     body.expediente aside{max-height:none}
-    main{overflow-y:auto}
+    main{overflow-y:auto; flex-direction:column}
+    #zonaMapa{order:-1}
     .expDato:first-child b{font-size:15px}
     .expBotMapa button{font-size:10.5px; padding:4px 7px}
     .expLeyenda{display:none}

@@ -310,6 +310,9 @@ function iniciarMapa(){
   capaEdicion = L.layerGroup().addTo(mapa);
   capaParadas = L.layerGroup();
   mapa.on('click', clicMapa);
+  let zAnt = mapa.getZoom();
+  mapa.on('zoomend', function(){ const z = mapa.getZoom();
+    if((z >= 15) !== (zAnt >= 15) && modo !== 'editor' && !EXP) dibujarDesvios(); zAnt = z; });
 }
 
 /* ================= VISOR ================= */
@@ -383,7 +386,9 @@ function pintarLista(){
       ? ls.slice(0,3).join(' · ') + ' +' + (ls.length - 3)
       : ls.join(' · ');
     chip.title = (ls.length === 1 ? 'Línea afectada: ' : 'Líneas afectadas: ') + ls.join(', ');
-    el.querySelector('.est').textContent = d.estado === 'activo' ? 'ACTIVO' : d.estado.toUpperCase();
+    const vig = expEstadoVigencia(d);
+    el.querySelector('.est').textContent = vig.t;
+    el.querySelector('.est').className = 'est expEstado ' + vig.c;
     el.querySelector('.tit').textContent = d.titulo;
     el.querySelector('.meta').textContent =
       [d.motivo, susp ? susp + ' parada' + (susp===1?'':'s') + ' suspendida' + (susp===1?'':'s') : '',
@@ -458,37 +463,89 @@ function dibujarDesvios(){
   capaDesvios.clearLayers();
   if(modo === 'editor') return;   // editando: el mapa muestra solo la propuesta en curso
   if(EXP) return;                 // con un expediente abierto, el mapa es el del expediente
-  const lista = (esEditor ? desvios : activos()).filter(d => !seleccionado || d.id === seleccionado.id || d.estado === 'activo');
+  pintarCapasGeneral();
+  asegurarLeyenda();
+  const lista = esEditor ? desvios : activos();
+  const conFlechas = mapa.getZoom() >= 15;
   for(const d of lista){
-    const foco = seleccionado && seleccionado.id === d.id;
-    const op = (!seleccionado || foco) ? 1 : .35;
-    const origs = (d.resumen && d.resumen.recorridos_originales) ||
-                  ((d.resumen && d.resumen.recorrido_original) ? [d.resumen.recorrido_original] : []);
-    for(const orig of origs)
-      if(orig.length > 1)
-        capaDesvios.addLayer(L.polyline(orig, {color:'#4a5568', weight:4, opacity:.85*op, interactive:false}));
-    // el recorrido puede ser una lista de puntos (un sentido) o una lista de
-    // recorridos (uno por sentido, cuando las calles no coinciden)
-    const rec = d.recorrido || [];
-    const partesR = (rec.length && Array.isArray(rec[0]) && Array.isArray(rec[0][0])) ? rec : (rec.length ? [rec] : []);
-    for(let k = 0; k < partesR.length; k++){
-      if(partesR[k].length < 2) continue;
-      capaDesvios.addLayer(L.polyline(partesR[k], {color: k === 0 ? '#c47f00' : '#1E6FA8',
-        weight:5, opacity:op, dashArray:'10 7', interactive:false}));
+    const op = d.estado === 'activo' ? 1 : .45;
+    const grupos = expGruposGuardados(d);
+    // zona del desvío: lo dibujado más las paradas
+    const pts = [];
+    for(const g of grupos){
+      for(const s of ['A','B']) for(const p of ((g.traz && g.traz[s] && g.traz[s].v) || [])) pts.push(p);
+      for(const p of (g.paradas_suspendidas || [])) if(p.lat != null) pts.push([p.lat, p.lon]);
     }
-    for(const p of (d.resumen && d.resumen.paradas_suspendidas) || []){
-      const m = L.circleMarker([p.lat, p.lon], {radius:6, color:'#B3403C', weight:2,
-        fillColor:'#E8B4B2', fillOpacity:op, renderer});
-      m.bindPopup('<b>Parada suspendida</b><br>' + esc(p.cod || '') + ' · ' + esc(p.nombre || ''));
-      capaDesvios.addLayer(m);
+    for(const p of (d.paradas_provisorias || [])) if(p.lat != null) pts.push([p.lat, p.lon]);
+    if(!pts.length) continue;
+    const zona = L.latLngBounds(pts).pad(.6);
+    const abrir = function(){ seleccionar(d); };
+    const ls = (d.lineas && d.lineas.length) ? d.lineas : [d.linea];
+    const rotulo = '<b>' + esc(d.titulo || '') + '</b><br>' + (ls.length === 1 ? 'Línea ' : 'Líneas ') + esc(ls.join(', ')) +
+      '<br><span style="color:#5b6474">Tocá para ver el expediente</span>';
+    // recorrido habitual, solo alrededor del desvío (no la línea entera)
+    if(EXP_CAPAS.habitual){
+      const origs = (d.resumen && d.resumen.recorridos_originales) ||
+                    ((d.resumen && d.resumen.recorrido_original) ? [d.resumen.recorrido_original] : []);
+      for(const orig of origs){
+        let tramo = [];
+        const cortar = function(){ if(tramo.length > 1) capaDesvios.addLayer(L.polyline(tramo,
+          {color: EXP_GRIS, weight: 4, opacity: .5 * op, interactive: false, renderer: renderer})); tramo = []; };
+        for(let k = 0; k < orig.length; k++){
+          const dentro = zona.contains(orig[k]) || (k && zona.contains(orig[k-1])) || (k < orig.length-1 && zona.contains(orig[k+1]));
+          if(dentro) tramo.push(orig[k]); else cortar();
+        }
+        cortar();
+      }
     }
-    for(const p of d.paradas_provisorias || []){
-      const m = L.circleMarker([p.lat, p.lon], {radius:7, color:'#1E7A3C', weight:2,
-        fillColor:'#7ED9A0', fillOpacity:op, renderer});
-      m.bindPopup('<b>Parada provisoria</b><br>' + esc(p.nombre || 'sin descripción'));
-      capaDesvios.addLayer(m);
+    // recorridos alternativos en rojo
+    let obs = null;
+    for(const g of grupos) for(const s of ['A','B']){
+      const v = (g.traz && g.traz[s] && g.traz[s].v) || [];
+      if(v.length < 2) continue;
+      if(!obs) obs = [(v[0][0] + v[v.length-1][0]) / 2, (v[0][1] + v[v.length-1][1]) / 2];
+      capaDesvios.addLayer(L.polyline(v, {color: '#fff', weight: 9, opacity: .9 * op, interactive: false}));
+      capaDesvios.addLayer(L.polyline(v, {color: EXP_ROJO, weight: 5, opacity: op}).bindTooltip(rotulo, {sticky: true}).on('click', abrir));
+      if(conFlechas) for(const f of expFlechas(v))
+        capaDesvios.addLayer(L.marker(f.ll, {interactive: false, icon: L.divIcon({className: 'expFlecha',
+          html: '<i style="transform:rotate(' + f.ang.toFixed(0) + 'deg)">➤</i>', iconSize: [14, 14], iconAnchor: [7, 7]})}));
+    }
+    const susp = (d.resumen && d.resumen.paradas_suspendidas) || [];
+    if(!obs && susp.length) obs = [susp[0].lat, susp[0].lon];
+    if(obs) capaDesvios.addLayer(L.marker(obs, {zIndexOffset: 500, opacity: op, icon: L.divIcon({className: 'expIcoObs',
+      html: '<span>⛔</span>', iconSize: [26, 26], iconAnchor: [13, 13]})}).bindTooltip(rotulo).on('click', abrir));
+    if(EXP_CAPAS.supr) for(const p of susp){
+      if(p.lat == null) continue;
+      capaDesvios.addLayer(L.marker([p.lat, p.lon], {zIndexOffset: 800, opacity: op, icon: L.divIcon({className: 'expIcoSupr',
+        html: '<span>✕</span>', iconSize: [20, 20], iconAnchor: [10, 10]})})
+        .bindPopup('<b>Parada suprimida ' + esc(String(p.cod || '')) + '</b><br>' + esc(p.nombre || '') +
+          '<br><a href="#" class="verExp">Ver expediente: ' + esc(d.titulo || '') + '</a>')
+        .on('popupopen', function(e){ const a = e.popup.getElement().querySelector('.verExp');
+          if(a) a.onclick = function(ev){ ev.preventDefault(); mapa.closePopup(); abrir(); }; }));
+    }
+    if(EXP_CAPAS.prov) for(const p of d.paradas_provisorias || []){
+      if(p.lat == null) continue;
+      capaDesvios.addLayer(L.marker([p.lat, p.lon], {zIndexOffset: 900, opacity: op, icon: L.divIcon({className: 'expIcoProv',
+        html: '<span>P</span>', iconSize: [20, 20], iconAnchor: [10, 10]})})
+        .bindPopup('<b>Parada provisoria</b><br>' + esc(p.nombre || 'sin descripción')));
     }
   }
+}
+
+// Barra de capas del mapa general (sin expediente abierto)
+function pintarCapasGeneral(){
+  const capas = $('expCapas');
+  if(!capas) return;
+  capas.innerHTML = '';
+  const n = activos().length;
+  capas.appendChild(expEl('span', 'expGeneral', 'Mapa general · ' + n + (n === 1 ? ' desvío activo' : ' desvíos activos') + ' · tocá uno para ver su expediente'));
+  [['habitual','Recorridos habituales'], ['supr','Paradas suprimidas'], ['prov','Paradas provisorias']]
+  .forEach(function(par){
+    const b = expEl('button', 'expCapa c-' + par[0], par[1]);
+    b.setAttribute('aria-pressed', EXP_CAPAS[par[0]] ? 'true' : 'false');
+    b.onclick = function(){ EXP_CAPAS[par[0]] = !EXP_CAPAS[par[0]]; dibujarDesvios(); };
+    capas.appendChild(b);
+  });
 }
 
 
@@ -2756,7 +2813,6 @@ function cerrarExpediente(sinRedibujar){
   seleccionado = null;
   document.body.classList.remove('expediente');
   if(capaExp) capaExp.clearLayers();
-  if(ctlExpLeyenda){ ctlExpLeyenda.remove(); ctlExpLeyenda = null; }
   if(ctlExpBotones){ ctlExpBotones.remove(); ctlExpBotones = null; }
   setTimeout(function(){ mapa.invalidateSize(); }, 0);
   if(!sinRedibujar){ pintarLista(); dibujarDesvios(); }
@@ -2984,6 +3040,24 @@ function expObstruccion(){
   return a.traza.length ? [a.traza[Math.floor(a.traza.length/2)]] : null;
 }
 
+function asegurarLeyenda(){
+  if(!ctlExpLeyenda){
+    ctlExpLeyenda = L.control({position: 'bottomleft'});
+    ctlExpLeyenda.onAdd = function(){
+      const div = L.DomUtil.create('div', 'expLeyenda');
+      div.innerHTML =
+        '<div><i class="l-desvio"></i>Recorrido alternativo</div>' +
+        '<div><i class="l-habitual"></i>Recorrido habitual</div>' +
+        '<div><i class="l-obs"></i>Tramo cortado</div>' +
+        '<div><span class="expIcoSupr mini"><span>✕</span></span>Parada suprimida</div>' +
+        '<div><span class="expIcoProv mini"><span>P</span></span>Parada provisoria</div>';
+      L.DomEvent.disableClickPropagation(div);
+      return div;
+    };
+    ctlExpLeyenda.addTo(mapa);
+  }
+}
+
 function dibujarExpediente(ajustar){
   if(!capaExp) capaExp = L.layerGroup().addTo(mapa);
   capaExp.clearLayers();
@@ -3047,21 +3121,7 @@ function dibujarExpediente(ajustar){
       .bindPopup('<b>Parada provisoria</b><br>' + esc(x.nombre || 'sin referencia')));
   }
 
-  if(!ctlExpLeyenda){
-    ctlExpLeyenda = L.control({position: 'bottomleft'});
-    ctlExpLeyenda.onAdd = function(){
-      const div = L.DomUtil.create('div', 'expLeyenda');
-      div.innerHTML =
-        '<div><i class="l-desvio"></i>Recorrido alternativo</div>' +
-        '<div><i class="l-habitual"></i>Recorrido habitual</div>' +
-        '<div><i class="l-obs"></i>Tramo cortado</div>' +
-        '<div><span class="expIcoSupr mini"><span>✕</span></span>Parada suprimida</div>' +
-        '<div><span class="expIcoProv mini"><span>P</span></span>Parada provisoria</div>';
-      L.DomEvent.disableClickPropagation(div);
-      return div;
-    };
-    ctlExpLeyenda.addTo(mapa);
-  }
+  asegurarLeyenda();
   if(!ctlExpBotones){
     ctlExpBotones = L.control({position: 'topright'});
     ctlExpBotones.onAdd = function(){

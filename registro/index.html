@@ -141,6 +141,7 @@
     .modal dl{grid-template-columns:1fr}
     .col-movil-ocultar{display:none}
   }
+  .flechaRec i{display:block;font-style:normal;font-size:13px;line-height:14px;text-align:center;font-weight:900;text-shadow:0 0 2px #fff,0 0 2px #fff}
 </style>
 </head>
 <body>
@@ -1228,6 +1229,60 @@ async function trazarPorCalle(calle, A, B){
   }catch(e){ return [A, B]; }
 }
 
+// Une las esquinas de un recorrido con el ruteador OSRM, que respeta las calles de una mano.
+// Si un tramo, para ir de mano, obliga a dar una vuelta grande, el texto y el flechamiento no coinciden:
+//  - al comienzo (sobre todo la esquina agregada de la calle cortada) se dibuja solo la llegada, de mano;
+//  - en el medio se sigue la calle que dice el comunicado.
+const OSRM_RUTA = 'https://router.project-osrm.org/route/v1/driving/';
+const CACHE_OSRM = {};
+async function rutaOSRM(pts){
+  const clave = pts.map(p => p[1].toFixed(6) + ',' + p[0].toFixed(6)).join(';');
+  if(CACHE_OSRM[clave]) return CACHE_OSRM[clave];
+  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 9000);
+  try{
+    const r = await fetch(OSRM_RUTA + clave + '?overview=false&steps=true&geometries=geojson&continue_straight=true', { signal: ctrl.signal });
+    const j = await r.json();
+    if(j.code !== 'Ok' || !j.routes || !j.routes.length) return null;
+    return CACHE_OSRM[clave] = j.routes[0].legs.map(l => ({
+      m: l.distance,
+      geo: l.steps.flatMap(st => st.geometry.coordinates.map(c => [c[1], c[0]]))
+    }));
+  }catch(e){ return null; }
+  finally{ clearTimeout(to); }
+}
+// últimos "m" metros de una línea
+function colaDe(geo, m){
+  let acum = 0;
+  for(let k = geo.length-1; k > 0; k--){
+    acum += metros(geo[k], geo[k-1]);
+    if(acum >= m){
+      const sobra = acum - m, L = metros(geo[k], geo[k-1]), t = L ? sobra / L : 0;
+      const p = [geo[k-1][0] + (geo[k][0]-geo[k-1][0])*t, geo[k-1][1] + (geo[k][1]-geo[k-1][1])*t];
+      return [p, ...geo.slice(k)];
+    }
+  }
+  return geo.slice();
+}
+async function unirEsquinas(wps, conAgregada){
+  const pts = wps.map(w => w.ll);
+  if(pts.length < 2) return pts;
+  const legs = await rutaOSRM(pts);
+  const out = [];
+  const sumar = (geo) => { for(const p of geo) if(!out.length || metros(p, out[out.length-1]) > 1) out.push(p); };
+  for(let k = 0; k < pts.length-1; k++){
+    const recta = metros(pts[k], pts[k+1]);
+    const leg = legs && legs[k];
+    if(leg && leg.geo.length >= 2 && leg.m <= recta * 1.6 + 120){ sumar(leg.geo); continue; }
+    if(leg && leg.geo.length >= 2 && k === 0 && (conAgregada || pts.length > 2)){
+      sumar(colaDe(leg.geo, Math.min(150, Math.max(60, recta))));     // llegada de mano a la primera esquina
+      continue;
+    }
+    // sin ruteador o contra el texto: la calle común a las dos esquinas (si falta una esquina en el medio, recta)
+    sumar(wps[k+1].i === wps[k].i + 1 ? await trazarPorCalle(wps[k+1].calle, pts[k], pts[k+1]) : [pts[k], pts[k+1]]);
+  }
+  return out;
+}
+
 // Recorridos escritos como lista de calles: "Hacia Pocitos: Canelones, Ejido – Soriano … a su ruta"
 const ABREV = '(?:Av|Avda|Bv|Bvar|Br|Pta|Dr|Dra|Gral|Psje|Pje|Ing|Prof|Cno|Sta|Sto|Cnel|Tte|Mcal|Ctrio|Pte|Sr|Pbro|Arq|Esc|[A-ZÁÉÍÓÚÑ])';
 const RE_FIN_FRASE = new RegExp('(?<!\\b' + ABREV + ')\\.\\s+', 'g');
@@ -1255,9 +1310,10 @@ function extraerRecorridos(obs){
 async function geocodificarRecorrido(r, ref, principal){
   let calles = r.calles.filter((c, i) => i === 0 || sinTildes(c) !== sinTildes(r.calles[i-1]));   // giro en U: misma calle dos veces
   // El desvío sale de la calle cortada: si el recorrido no la nombra, se agrega al principio (solo si se cruzan)
+  let agregada = false;
   if(principal && patronCalle(principal) !== patronCalle(calles[0])){
     const c0 = await buscarCruceCompleto(principal, calles[0], ref).catch(() => []);
-    if(c0.length) calles = [principal, ...calles];
+    if(c0.length){ calles = [principal, ...calles]; agregada = true; }
   }
   let cands = await Promise.all(calles.slice(0, -1).map((c, i) => buscarCruce(c, calles[i+1]).catch(() => [])));
   // Referencia: la zona del desvío o, si no hay, la primera esquina encontrada del propio recorrido
@@ -1276,6 +1332,7 @@ async function geocodificarRecorrido(r, ref, principal){
   }
   const faltan = cands.map((c, i) => c.length ? null : `${calles[i]} y ${calles[i+1]}`).filter(Boolean);
   // Elegir cada esquina cerca de la anterior y unir siguiendo la calle común
+  // Primero se juntan las esquinas de cada tramo continuo; después se une todo respetando el flechamiento
   const tramos = []; let actual = []; let prev = ref2, prevIdx = null;
   const cerrar = () => { if(actual.length >= 2) tramos.push(actual); actual = []; prevIdx = null; };
   for(let i = 0; i < cands.length; i++){
@@ -1290,14 +1347,16 @@ async function geocodificarRecorrido(r, ref, principal){
       cerrar();
       if(dist2(ok.ll, ref2 || ok.ll) > 0.03**2) continue;                   // otro lugar de la ciudad con el mismo nombre
     }
-    if(actual.length && prevIdx === i-1){
-      const via = await trazarPorCalle(calles[i], actual[actual.length-1], ok.ll);   // calle común a las dos esquinas
-      for(const p of via.slice(1)) if(metros(p, actual[actual.length-1]) > 1) actual.push(p);
-    } else actual.push(ok.ll);
+    actual.push({ ll: ok.ll, calle: calles[i], i });   // "calle": la común con la esquina anterior
     prev = ok.ll; prevIdx = i;
   }
   cerrar();
-  return { texto: r.etiqueta || 'Recorrido', calles, tramos, faltan };
+  const trazos = [];
+  for(const t of tramos){
+    const geo = await unirEsquinas(t, agregada && t[0].i === 0);
+    if(geo.length >= 2) trazos.push(geo);
+  }
+  return { texto: r.etiqueta || 'Recorrido', calles, tramos: trazos, faltan };
 }
 
 
@@ -1339,7 +1398,7 @@ async function geocodificarDesvio(d){
   if(!ref && items.length){
     const o = items[0].opciones[0]; ref = o[0].ll;
   }
-  const res = { v:7, zonas:[], paradas:[], recorridos:[], sinUbicar, esquinasFaltantes:[] };
+  const res = { v:8, zonas:[], paradas:[], recorridos:[], sinUbicar, esquinasFaltantes:[] };
   for(const it of items){
     let coords = it.opciones.map(o => (o.length === 1 || !ref) ? o[0].ll : o.reduce((best, c) => dist2(c.ll, ref) < dist2(best.ll, ref) ? c : best).ll);
     if(it.tipo === 'tramo' && coords.length === 2 && it.calle) coords = await trazarPorCalle(it.calle, coords[0], coords[1]);
@@ -1360,7 +1419,7 @@ async function geocodificarDesvio(d){
 }
 
 async function geoDe(d){
-  if(d.geo && d.geo.v === 7) return d.geo;
+  if(d.geo && d.geo.v === 8) return d.geo;
   const g = await geocodificarDesvio(d);
   d.geo = g;
   // Guardar para la próxima (solo usuarios con permiso de edición)
@@ -1368,6 +1427,21 @@ async function geoDe(d){
   return g;
 }
 
+// una flecha cada ~120 m para ver el sentido del recorrido
+function flechasDe(v){
+  const out = []; let acum = 50;
+  for(let i = 1; i < v.length; i++){
+    const L2 = metros(v[i-1], v[i]); let pos = acum;
+    while(pos < L2){
+      const t = pos / L2, k = Math.cos(v[i][0] * Math.PI/180);
+      const ang = Math.round(Math.atan2(-(v[i][0]-v[i-1][0]), (v[i][1]-v[i-1][1]) * k) * 180 / Math.PI);
+      out.push({ ll:[v[i-1][0] + (v[i][0]-v[i-1][0])*t, v[i-1][1] + (v[i][1]-v[i-1][1])*t], ang });
+      pos += 120;
+    }
+    acum = pos - L2;
+  }
+  return out.slice(0, 60);
+}
 function dibujarDesvio(capa, d, g, color, conPopup=true){
   const pop = `<b>${esc(d.titulo)}</b><br>Líneas ${esc((d.lineas||[]).join(', '))}<br>` +
               `Del ${fmt(d.fecha_inicio)} al ${d.fecha_fin ? fmt(d.fecha_fin) : 'nuevo aviso'}`;
@@ -1377,6 +1451,8 @@ function dibujarDesvio(capa, d, g, color, conPopup=true){
       capas.push(L.polyline(tr, { color: color || '#2563eb', weight:4, opacity:.9, dashArray: color ? '10 6' : null })
         .bindTooltip(esc(r.texto)).bindPopup(pop + `<br><b>Recorrido ${esc(r.texto)}:</b> ${esc(r.calles.join(' – '))}`));
       capas.push(L.circleMarker(tr[tr.length-1], { radius:4, color: color || '#2563eb', weight:2, fillColor:'#fff', fillOpacity:1, interactive:false }));
+      for(const f of flechasDe(tr)) capas.push(L.marker(f.ll, { interactive:false, keyboard:false,
+        icon: L.divIcon({ className:'flechaRec', html:`<i style="color:${color || '#2563eb'};transform:rotate(${f.ang}deg)">➤</i>`, iconSize:[14,14], iconAnchor:[7,7] }) }));
     }
   }
   for(const z of (g.zonas || [])){
